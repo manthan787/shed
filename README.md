@@ -1,5 +1,7 @@
 # Shed
 
+**[Download Shed for Mac, Windows and Linux](https://manthan787.github.io/shed/)**
+
 **A practice and transcription workbench for musicians.** Slow a recording down without changing pitch, loop the bar you're stuck on, mark the form, and (soon) find the notes on your MIDI keyboard and write them down as notation.
 
 Named for *woodshedding*: going off alone to work on the hard stuff until you can play it.

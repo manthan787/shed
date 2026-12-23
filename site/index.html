@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shed: transcribe solos off the record</title>
+    <meta name="description" content="Shed is a free, open-source practice and transcription workbench for musicians. Slow recordings down without changing pitch, loop sections, record what you play along, and build a library of licks. For Mac, Windows and Linux." />
+    <meta property="og:title" content="Shed: transcribe solos off the record" />
+    <meta property="og:description" content="Slow it down, loop it, play it back. A free, open-source transcription workbench for musicians." />
+    <meta property="og:image" content="assets/hero.png" />
+    <meta name="theme-color" content="#1c1d20" />
+    <link rel="icon" href="assets/icon.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <nav class="lane" aria-label="Sections">
+      <a class="brand" href="#intro"><img src="assets/icon.png" alt="" width="22" height="22" />Shed</a>
+      <div class="markers">
+        <a href="#intro" class="m m1">Intro</a>
+        <a href="#head" class="m m2">Head</a>
+        <a href="#solos" class="m m3">Solos</a>
+        <a href="#out" class="m m4">Out head</a>
+      </div>
+      <a class="gh" href="https://github.com/manthan787/shed">GitHub</a>
+    </nav>
+
+    <header id="intro" class="hero">
+      <h1>Get the solo off the record.</h1>
+      <p class="lede">
+        Shed slows any recording down without changing its pitch, loops the bar you’re stuck on, and records what you
+        play against the original. Free and open source.
+      </p>
+      <div class="cta">
+        <a id="download" class="button primary" href="https://github.com/manthan787/shed/releases/latest">Download Shed</a>
+        <span id="download-note" class="note">For Mac, Windows and Linux</span>
+      </div>
+      <p id="other" class="other" hidden></p>
+
+      <figure class="shot">
+        <div class="cycle" aria-hidden="true"></div>
+        <img src="assets/hero.png" width="1440" height="880" alt="Shed showing a recording with coloured section markers, a yellow cycle region, a recorded lick on the MIDI track, the lick library and a piano keyboard" />
+      </figure>
+    </header>
+
+    <main>
+      <section id="head" class="features">
+        <h2>Everything a transcription session needs, in one window</h2>
+
+        <article class="feature">
+          <div class="copy">
+            <h3>Slow down, loop, repeat</h3>
+            <p>
+              Play anything from 25% to 150% speed with the pitch intact. Drag across the ruler to set a cycle, nudge its
+              edges 50 ms at a time, and transpose or fine-tune in cents for records that aren’t at A440.
+            </p>
+          </div>
+          <img class="crop" src="assets/f-arrange.png" width="1400" height="647" alt="Section markers and a yellow cycle bar above the waveform" loading="lazy" />
+        </article>
+
+        <article class="feature flip">
+          <div class="copy">
+            <h3>See what’s sounding</h3>
+            <p>
+              An 88-key keyboard glows with the pitches in the recording at the playhead. Play along on your MIDI keyboard,
+              or your computer keyboard, and Shed names the chord you’re holding: Dm9, C7(♭9), F7(♯11).
+            </p>
+          </div>
+          <img class="crop" src="assets/f-keys.png" width="1500" height="290" alt="Piano keyboard highlighting recorded pitches in orange and played notes in blue, with the chord name Dm9" loading="lazy" />
+        </article>
+
+        <article class="feature">
+          <div class="copy">
+            <h3>Zoom into the transients</h3>
+            <p>
+              The waveform zooms like a DAW’s, all the way down to individual samples, so you can find exactly where a
+              note starts. Drag in the ruler to zoom, and make quiet passages taller to see them.
+            </p>
+          </div>
+          <img class="crop" src="assets/f-zoom.png" width="1400" height="647" alt="Waveform zoomed to 140 milliseconds showing individual cycles and a note attack" loading="lazy" />
+        </article>
+
+        <article class="feature flip">
+          <div class="copy">
+            <h3>Keep what you learn</h3>
+            <p>
+              Record yourself playing along. Each pass of the cycle becomes a take; keep the best one as a lick, with tags
+              and collections. Hear it alongside the record to check it, and export it as MIDI.
+            </p>
+          </div>
+          <img class="crop tall" src="assets/f-library.png" width="1270" height="1400" alt="A recorded lick on the MIDI track next to the lick library, grouped into collections with tags" loading="lazy" />
+        </article>
+      </section>
+
+      <section id="solos" class="workflow">
+        <h2>How a session goes</h2>
+        <ol>
+          <li>
+            <h3>Bring in the record</h3>
+            <p>Drop in an audio file, or paste a YouTube or Spotify link.</p>
+          </li>
+          <li>
+            <h3>Mark the form</h3>
+            <p>Press M at the head, each chorus and the bridge. Name the sections.</p>
+          </li>
+          <li>
+            <h3>Cycle the phrase</h3>
+            <p>Loop the lick, drop the speed to 60%, and listen until you can sing it.</p>
+          </li>
+          <li>
+            <h3>Play it back</h3>
+            <p>Press R and play along until a take sounds right, then save it as a lick.</p>
+          </li>
+        </ol>
+        <p class="next">Coming next: timing feedback on your play-along, from MIDI or a microphone, and practice routines built from your licks.</p>
+      </section>
+
+      <section id="out" class="download">
+        <h2>Download</h2>
+        <p>Shed is free, open source and runs on your own computer. There’s no account to make.</p>
+        <ul class="platforms" id="platforms">
+          <li><span>macOS</span><a href="https://github.com/manthan787/shed/releases/latest">Apple Silicon and Intel</a></li>
+          <li><span>Windows</span><a href="https://github.com/manthan787/shed/releases/latest">Installer (.exe or .msi)</a></li>
+          <li><span>Linux</span><a href="https://github.com/manthan787/shed/releases/latest">AppImage, .deb or .rpm</a></li>
+        </ul>
+        <p class="small">
+          The macOS build isn’t signed yet. The first time you open it, right-click Shed in Applications and choose Open.
+          Importing from links needs <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a>.
+        </p>
+        <div class="oss">
+          <h3>Built in the open</h3>
+          <p>
+            Rust audio engine, Tauri app, dual MIT/Apache-2.0 licence. Ideas from your own practice are the most useful
+            contribution.
+          </p>
+          <a class="button" href="https://github.com/manthan787/shed">View the source on GitHub</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>Shed is named for woodshedding: going off alone to work on the hard stuff.</span>
+      <span>Please respect artists’ rights and the terms of the services you use.</span>
+    </footer>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>
