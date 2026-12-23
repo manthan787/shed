@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Region, View } from "../lib/types";
-import { clamp } from "../lib/time";
+import { clamp, css } from "../lib/time";
 
 interface Props {
   peaks: number[];
@@ -11,16 +11,12 @@ interface Props {
   onViewChange: (v: View) => void;
 }
 
-function css(name: string) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
-
 /** The whole song at a glance; drag the window to navigate the zoomed view. */
 export function Overview({ peaks, duration, position, view, loop, onViewChange }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [w, setW] = useState(0);
   const dragOffset = useRef<number | null>(null);
-  const H = 40;
+  const H = 30;
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
@@ -36,11 +32,11 @@ export function Overview({ peaks, duration, position, view, loop, onViewChange }
     c.height = H * dpr;
     const ctx = c.getContext("2d")!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = css("--surface-2");
+    ctx.fillStyle = css("--g1");
     ctx.fillRect(0, 0, w, H);
 
     const perPx = peaks.length / w;
-    ctx.fillStyle = css("--wave");
+    ctx.fillStyle = css("--overview-wave");
     for (let x = 0; x < w; x++) {
       let p = 0;
       const i1 = Math.min(peaks.length, Math.ceil((x + 1) * perPx));
@@ -51,10 +47,14 @@ export function Overview({ peaks, duration, position, view, loop, onViewChange }
 
     const tx = (t: number) => (t / duration) * w;
     if (loop) {
-      ctx.fillStyle = css("--loop-fill");
+      ctx.fillStyle = css("--cycle");
+      ctx.globalAlpha = 0.35;
       ctx.fillRect(tx(loop.start), 0, Math.max(2, tx(loop.end) - tx(loop.start)), H);
     }
-    ctx.strokeStyle = css("--text");
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillRect(tx(view.start), 0, Math.max(4, tx(view.end) - tx(view.start)), H);
+    ctx.strokeStyle = css("--text-dim");
     ctx.lineWidth = 1;
     ctx.strokeRect(tx(view.start) + 0.5, 0.5, Math.max(4, tx(view.end) - tx(view.start)) - 1, H - 1);
     ctx.fillStyle = css("--playhead");

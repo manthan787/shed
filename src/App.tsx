@@ -3,29 +3,47 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import { engine, type PlaybackEvent, type Track } from "./lib/engine";
-import { loadSession, pushRecent, recentFiles, saveSession } from "./lib/session";
-import { clamp, formatTime } from "./lib/time";
-import type { Marker, Region, View } from "./lib/types";
-import { Waveform } from "./components/Waveform";
+import { engine, type MidiEvent, type PlaybackEvent, type Track } from "./lib/engine";
+import {
+  loadMeta,
+  loadSession,
+  loadSettings,
+  pushRecent,
+  recentFiles,
+  saveMeta,
+  saveSession,
+  saveSettings,
+  type TrackMeta,
+} from "./lib/session";
+import { clamp } from "./lib/time";
+import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
+import { Arrangement, type LaneHit } from "./components/Arrangement";
+import { ContextMenu, type MenuItem } from "./components/ContextMenu";
+import { ControlBar } from "./components/ControlBar";
+import { ImportDialog, type ImportResult } from "./components/ImportDialog";
+import { Inspector } from "./components/Inspector";
+import { KeyboardPanel } from "./components/KeyboardPanel";
+import { TYPING_KEYS } from "./components/Keyboard";
 import { Overview } from "./components/Overview";
-import { Controls } from "./components/Controls";
-import { Markers } from "./components/Markers";
 import { Shortcuts } from "./components/Shortcuts";
+import { FolderIcon, LinkIcon } from "./components/Icons";
 
 const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "mp4", "wav", "aif", "aiff", "flac", "ogg", "oga", "opus", "caf", "alac"];
-const NUDGE = 0.05; // seconds, for loop-edge nudges
+const NO_KEYS: number[] = new Array(88).fill(0);
 
-const basename = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const basename = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]+$/, "");
 
 export default function App({ initialPath }: { initialPath?: string }) {
   const [track, setTrack] = useState<Track | null>(null);
+  const [meta, setMeta] = useState<TrackMeta | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showHelp, setShowHelp] = useState(false);
+  const [dialog, setDialog] = useState<"help" | "import" | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
+  const [heard, setHeard] = useState<number[]>(NO_KEYS);
   const [view, setView] = useState<View>({ start: 0, end: 1 });
 
   const [speed, setSpeed] = useState(1);
@@ -35,10 +53,21 @@ export default function App({ initialPath }: { initialPath?: string }) {
   const [loop, setLoop] = useState<Region | null>(null);
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [markers, setMarkers] = useState<Marker[]>([]);
+  const [selectedMarker, setSelectedMarker] = useState<string | null>(null);
+  const [editingMarker, setEditingMarker] = useState<string | null>(null);
+
+  // Notes and MIDI.
+  const [held, setHeld] = useState<Set<number>>(new Set());
+  const [sustained, setSustained] = useState<Set<number>>(new Set());
+  const sustainOn = useRef(false);
+  const [midiDevices, setMidiDevices] = useState<string[]>([]);
+  const [settings, setSettings] = useState(loadSettings);
+  const [typing, setTyping] = useState(false);
+  const [typingOctave, setTypingOctave] = useState(60);
 
   const duration = track?.duration ?? 0;
 
-  // --- Playhead: engine events at ~30 Hz, interpolated to display refresh. ---
+  // ---------- Playhead: engine events at ~30 Hz, interpolated per frame ----------
   const last = useRef({ pos: 0, at: 0, playing: false });
   const speedRef = useRef(speed);
   speedRef.current = speed;
@@ -49,6 +78,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
     const unlisten = listen<PlaybackEvent>("playback", ({ payload }) => {
       last.current = { pos: payload.position, at: performance.now(), playing: payload.playing };
       setPlaying(payload.playing);
+      setHeard(payload.keys.length === 88 ? payload.keys : NO_KEYS);
     });
     let raf = 0;
     const tick = () => {
@@ -69,16 +99,69 @@ export default function App({ initialPath }: { initialPath?: string }) {
     };
   }, []);
 
-  // --- Loading ---
-  const loadPath = useCallback(async (path: string) => {
-    setLoading(basename(path));
+  // ---------- Notes ----------
+  const pressNote = useCallback((note: number, velocity = 96, sound = true) => {
+    if (sound) engine.noteOn(note, velocity);
+    setHeld((h) => new Set(h).add(note));
+    setSustained((s) => {
+      if (!s.has(note)) return s;
+      const n = new Set(s);
+      n.delete(note);
+      return n;
+    });
+  }, []);
+
+  const releaseNote = useCallback((note: number, sound = true) => {
+    if (sound) engine.noteOff(note);
+    setHeld((h) => {
+      const n = new Set(h);
+      n.delete(note);
+      return n;
+    });
+    if (sustainOn.current) setSustained((s) => new Set(s).add(note));
+  }, []);
+
+  useEffect(() => {
+    engine.midiDevices().then(setMidiDevices).catch(() => {});
+    const offDevices = listen<string[]>("midi-devices", ({ payload }) => setMidiDevices(payload));
+    // Hardware MIDI: the backend already sends notes to the synth when
+    // "Play MIDI through Shed" is on, so only update the display here.
+    const offMidi = listen<MidiEvent>("midi", ({ payload: e }) => {
+      if (e.kind === "noteOn") pressNote(e.note, e.velocity, false);
+      else if (e.kind === "noteOff") releaseNote(e.note, false);
+      else if (e.kind === "sustain") {
+        sustainOn.current = e.on;
+        if (!e.on) setSustained(new Set());
+      } else {
+        setHeld(new Set());
+        setSustained(new Set());
+      }
+    });
+    return () => {
+      offDevices.then((f) => f());
+      offMidi.then((f) => f());
+    };
+  }, [pressNote, releaseNote]);
+
+  useEffect(() => {
+    saveSettings(settings);
+    engine.setMidiMonitor(settings.midiMonitor);
+    engine.setSynthVolume(settings.synthVolume);
+  }, [settings]);
+
+  // ---------- Loading ----------
+  const loadPath = useCallback(async (path: string, newMeta?: TrackMeta) => {
+    setLoading(newMeta?.title ?? basename(path));
     setError(null);
     try {
       const t = await engine.load(path);
+      if (newMeta) saveMeta(path, newMeta);
       const s = loadSession(path);
       setTrack(t);
+      setMeta(newMeta ?? loadMeta(path));
       setView({ start: 0, end: t.duration });
       setMarkers(s.markers);
+      setSelectedMarker(null);
       setLoop(s.loop);
       setLoopEnabled(s.loopEnabled && !!s.loop);
       setSpeed(s.speed);
@@ -91,7 +174,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
       await engine.setLoop(s.loopEnabled && s.loop ? [s.loop.start, s.loop.end] : null);
       pushRecent(path);
     } catch (e) {
-      setError(String(e));
+      setError(`Couldn’t open ${basename(path)}: ${e}`);
     } finally {
       setLoading(null);
     }
@@ -102,35 +185,36 @@ export default function App({ initialPath }: { initialPath?: string }) {
   }, [initialPath, loadPath]);
 
   const openFile = useCallback(async () => {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      filters: [{ name: "Audio", extensions: AUDIO_EXTENSIONS }],
-    });
+    const path = await open({ multiple: false, directory: false, filters: [{ name: "Audio", extensions: AUDIO_EXTENSIONS }] });
     if (typeof path === "string") loadPath(path);
   }, [loadPath]);
 
+  const onImported = useCallback(
+    (r: ImportResult) => {
+      setDialog(null);
+      loadPath(r.path, { title: r.title, artist: r.artist, source: r.source, url: r.url });
+    },
+    [loadPath],
+  );
+
   useEffect(() => {
-    const unlisten = getCurrentWebview().onDragDropEvent((e) => {
+    const un = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "drop" && e.payload.paths.length > 0) loadPath(e.payload.paths[0]);
     });
     return () => {
-      unlisten.then((f) => f());
+      un.then((f) => f());
     };
   }, [loadPath]);
 
-  // --- Engine sync ---
+  // ---------- Engine sync & persistence ----------
   useEffect(() => void engine.setSpeed(speed), [speed]);
   useEffect(() => void engine.setPitch(semitones + cents / 100), [semitones, cents]);
   useEffect(() => void engine.setVolume(volume), [volume]);
   useEffect(() => {
-    if (!track) return;
-    engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
+    if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
-
   useEffect(() => {
-    if (!track) return;
-    saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents });
+    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents });
   }, [track, markers, loop, loopEnabled, speed, semitones, cents]);
 
   // Keep the playhead in view while playing.
@@ -144,7 +228,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
     }
   }, [position, playing, view, duration, track]);
 
-  // --- Actions ---
+  // ---------- Actions ----------
   const seek = useCallback(
     (t: number) => {
       const target = clamp(t, 0, duration);
@@ -161,21 +245,36 @@ export default function App({ initialPath }: { initialPath?: string }) {
     else engine.play();
   }, [track, playing]);
 
-  const addMarker = useCallback(() => {
-    if (!track) return;
-    const t = last.current.pos;
-    setMarkers((ms) =>
-      [...ms, { id: crypto.randomUUID(), time: t, label: "" }].sort((a, b) => a.time - b.time),
-    );
-  }, [track]);
+  const addMarker = useCallback(
+    (time = last.current.pos) => {
+      if (!track) return;
+      const id = crypto.randomUUID();
+      setMarkers((ms) => [...ms, { id, time, label: "" }].sort((a, b) => a.time - b.time));
+      setSelectedMarker(id);
+    },
+    [track],
+  );
+
+  const updateMarker = useCallback((id: string, patch: Partial<Marker>) => {
+    setMarkers((ms) => ms.map((m) => (m.id === id ? { ...m, ...patch } : m)).sort((a, b) => a.time - b.time));
+  }, []);
+
+  const deleteMarker = useCallback((id: string) => {
+    setMarkers((ms) => ms.filter((m) => m.id !== id));
+    setSelectedMarker((s) => (s === id ? null : s));
+  }, []);
 
   const loopSection = useCallback(
-    (start: number, end: number) => {
+    (id: string) => {
+      const i = markers.findIndex((m) => m.id === id);
+      if (i < 0) return;
+      const start = markers[i].time;
+      const end = markers[i + 1]?.time ?? duration;
       setLoop({ start, end });
       setLoopEnabled(true);
       seek(start);
     },
-    [seek],
+    [markers, duration, seek],
   );
 
   const toggleLoop = useCallback(() => {
@@ -188,8 +287,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
 
   const setLoopEdge = useCallback(
     (edge: "start" | "end", t: number) => {
-      const fallback = edge === "start" ? { start: t, end: duration } : { start: 0, end: t };
-      const base = loop ?? fallback;
+      const base = loop ?? (edge === "start" ? { start: t, end: duration } : { start: 0, end: t });
       const next = edge === "start" ? { start: t, end: base.end } : { start: base.start, end: t };
       if (next.end - next.start < 0.05) return;
       setLoop(next);
@@ -200,122 +298,191 @@ export default function App({ initialPath }: { initialPath?: string }) {
 
   const nudgeLoop = useCallback(
     (edge: "start" | "end", delta: number) => {
-      if (!loop) return;
-      setLoopEdge(edge, clamp(loop[edge] + delta, 0, duration));
+      if (loop) setLoopEdge(edge, clamp(loop[edge] + delta, 0, duration));
     },
     [loop, setLoopEdge, duration],
   );
 
-  // --- Keyboard ---
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target instanceof HTMLInputElement && target.type === "text") return;
-      if (e.metaKey && e.key.toLowerCase() === "o") {
-        e.preventDefault();
-        openFile();
+  const openLaneMenu = useCallback(
+    (x: number, y: number, hit: LaneHit) => {
+      if (hit.kind === "lane") {
+        setMenu({ x, y, items: [{ label: "Add section here", onSelect: () => addMarker(hit.time) }] });
         return;
       }
-      if (e.metaKey || e.ctrlKey) return;
-      if (e.key === "?") return setShowHelp((s) => !s);
+      const m = hit.marker;
+      const index = markers.findIndex((mm) => mm.id === m.id);
+      setMenu({
+        x,
+        y,
+        items: [
+          { label: "Rename", onSelect: () => setEditingMarker(m.id) },
+          { label: "Cycle this section", onSelect: () => loopSection(m.id) },
+          { label: "Go to section", shortcut: index < 9 ? String(index + 1) : undefined, onSelect: () => seek(m.time) },
+          "separator",
+          { swatches: SECTION_COLORS, selected: (m.color ?? index) % SECTION_COLORS.length, onSelect: (c) => updateMarker(m.id, { color: c }) },
+          "separator",
+          { label: "Delete section", shortcut: "⌫", danger: true, onSelect: () => deleteMarker(m.id) },
+        ],
+      });
+    },
+    [markers, addMarker, loopSection, seek, updateMarker, deleteMarker],
+  );
+
+  // ---------- Keyboard ----------
+  const typingDown = useRef(new Map<string, number>());
+  const typingVelocity = useRef(96);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target instanceof HTMLInputElement && target.type !== "range" && target.type !== "checkbox") return;
+      if (target instanceof HTMLTextAreaElement) return;
+      const key = e.key.toLowerCase();
+
+      if (e.metaKey) {
+        if (key === "o") openFile();
+        else if (key === "l") setDialog("import");
+        else if (key === "k") setTyping((t) => !t);
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || dialog) return;
+
+      // Musical typing takes over the letter keys.
+      if (typing) {
+        if (key in TYPING_KEYS) {
+          e.preventDefault();
+          if (e.repeat || typingDown.current.has(key)) return;
+          const note = typingOctave + TYPING_KEYS[key];
+          typingDown.current.set(key, note);
+          pressNote(note, typingVelocity.current);
+          return;
+        }
+        if (key === "z" || key === "x") {
+          e.preventDefault();
+          setTypingOctave((o) => clamp(o + (key === "z" ? -12 : 12), 24, 96));
+          return;
+        }
+        if (key === "c" || key === "v") {
+          e.preventDefault();
+          typingVelocity.current = clamp(typingVelocity.current + (key === "c" ? -16 : 16), 16, 127);
+          return;
+        }
+      }
+
+      if (e.key === "?") {
+        setDialog("help");
+        return;
+      }
       if (!track) return;
       const p = last.current.pos;
-      const handled = (() => {
-        switch (e.key) {
-          case " ":
-            togglePlay();
-            return true;
-          case "ArrowLeft":
-            seek(p - (e.shiftKey ? 5 : 1));
-            return true;
-          case "ArrowRight":
-            seek(p + (e.shiftKey ? 5 : 1));
-            return true;
-          case "ArrowUp":
-            setSpeed((s) => clamp(Math.round((s + 0.05) * 100) / 100, 0.25, 1.5));
-            return true;
-          case "ArrowDown":
-            setSpeed((s) => clamp(Math.round((s - 0.05) * 100) / 100, 0.25, 1.5));
-            return true;
-          case "[":
-            setLoopEdge("start", p);
-            return true;
-          case "]":
-            setLoopEdge("end", p);
-            return true;
-          case "l":
-          case "L":
-            toggleLoop();
-            return true;
-          case "m":
-          case "M":
-            addMarker();
-            return true;
-          case "-":
-            setSemitones((s) => Math.max(-12, s - 1));
-            return true;
-          case "=":
-          case "+":
-            setSemitones((s) => Math.min(12, s + 1));
-            return true;
-          case "Enter":
-          case "Home":
-            seek(loopEnabled && loop ? loop.start : 0);
-            return true;
-          case "Escape":
-            if (showHelp) setShowHelp(false);
-            else setLoopEnabled(false);
-            return true;
-          default:
-            if (/^[1-9]$/.test(e.key)) {
-              const m = markers[Number(e.key) - 1];
-              if (m) seek(m.time);
-              return true;
-            }
-            return false;
-        }
-      })();
+      let handled = true;
+      switch (e.key) {
+        case " ":
+          togglePlay();
+          break;
+        case "ArrowLeft":
+          seek(p - (e.shiftKey ? 5 : 1));
+          break;
+        case "ArrowRight":
+          seek(p + (e.shiftKey ? 5 : 1));
+          break;
+        case "ArrowUp":
+          setSpeed((s) => clamp(Math.round((s + 0.05) * 100) / 100, 0.25, 1.5));
+          break;
+        case "ArrowDown":
+          setSpeed((s) => clamp(Math.round((s - 0.05) * 100) / 100, 0.25, 1.5));
+          break;
+        case "[":
+          setLoopEdge("start", p);
+          break;
+        case "]":
+          setLoopEdge("end", p);
+          break;
+        case "c":
+        case "C":
+        case "l":
+        case "L":
+          toggleLoop();
+          break;
+        case "m":
+        case "M":
+          addMarker();
+          break;
+        case "-":
+          setSemitones((s) => Math.max(-12, s - 1));
+          break;
+        case "=":
+        case "+":
+          setSemitones((s) => Math.min(12, s + 1));
+          break;
+        case "Enter":
+        case "Home":
+          seek(loopEnabled && loop ? loop.start : 0);
+          break;
+        case "Backspace":
+        case "Delete":
+          if (selectedMarker) deleteMarker(selectedMarker);
+          else handled = false;
+          break;
+        case "Escape":
+          setSelectedMarker(null);
+          break;
+        default:
+          if (/^[1-9]$/.test(e.key) && markers[Number(e.key) - 1]) {
+            seek(markers[Number(e.key) - 1].time);
+            setSelectedMarker(markers[Number(e.key) - 1].id);
+          } else handled = false;
+      }
       if (handled) {
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur?.();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [track, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, showHelp]);
+    const onKeyUp = (e: KeyboardEvent) => {
+      const note = typingDown.current.get(e.key.toLowerCase());
+      if (note !== undefined) {
+        typingDown.current.delete(e.key.toLowerCase());
+        releaseNote(note);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [track, dialog, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
 
-  // --- Render ---
+  // Leaving musical typing releases any notes still down.
+  useEffect(() => {
+    if (typing) return;
+    typingDown.current.forEach((note) => releaseNote(note));
+    typingDown.current.clear();
+  }, [typing, releaseNote]);
+
+  // ---------- Render ----------
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden>
-            ▍▌▍
-          </span>
-          Shed
-        </div>
-        <div className="track-title">
-          {track ? (
-            <>
-              <strong>{track.name}</strong>
-              <span className="meta">
-                {formatTime(track.duration, false)} · {(track.sourceSampleRate / 1000).toFixed(1)} kHz ·{" "}
-                {track.sourceChannels === 1 ? "mono" : "stereo"}
-              </span>
-            </>
-          ) : (
-            <span className="meta">No track loaded</span>
-          )}
-        </div>
-        <div className="topbar-actions">
-          <button className="ghost" onClick={() => setShowHelp(true)} title="Keyboard shortcuts (?)">
-            Shortcuts
-          </button>
-          <button className="primary" onClick={openFile}>
-            Open…
-          </button>
-        </div>
-      </header>
+      <ControlBar
+        hasTrack={!!track}
+        playing={playing}
+        position={position}
+        duration={duration}
+        speed={speed}
+        semitones={semitones}
+        cents={cents}
+        loopEnabled={loopEnabled}
+        hasLoop={!!loop}
+        midiDevices={midiDevices}
+        onOpen={openFile}
+        onImport={() => setDialog("import")}
+        onToStart={() => seek(loopEnabled && loop ? loop.start : 0)}
+        onTogglePlay={togglePlay}
+        onToggleLoop={toggleLoop}
+        onHelp={() => setDialog("help")}
+      />
 
       {error && (
         <div className="toast" role="alert" onClick={() => setError(null)}>
@@ -323,154 +490,122 @@ export default function App({ initialPath }: { initialPath?: string }) {
         </div>
       )}
 
-      {!track ? (
-        <EmptyState loading={loading} onOpen={openFile} onRecent={loadPath} />
-      ) : (
-        <main className="workspace">
-          <section className="wave-panel">
-            <Waveform
-              peaks={track.peaks}
-              peaksPerSecond={track.peaksPerSecond}
-              duration={duration}
-              position={position}
-              view={view}
-              loop={loop}
-              loopEnabled={loopEnabled}
-              markers={markers}
-              onSeek={seek}
-              onViewChange={setView}
-              onLoopChange={(r) => {
-                setLoop(r);
-                setLoopEnabled(true);
-              }}
-            />
-            <Overview
-              peaks={track.peaks}
-              duration={duration}
-              position={position}
-              view={view}
-              loop={loop}
-              onViewChange={setView}
-            />
-          </section>
-
-          <section className="transport">
-            <button className="ghost round" onClick={() => seek(loopEnabled && loop ? loop.start : 0)} title="Back to start (Enter)">
-              ⏮
-            </button>
-            <button className="play" onClick={togglePlay} title="Play / pause (Space)">
-              {playing ? "❚❚" : "▶"}
-            </button>
-            <div className="clock">
-              <span className="now">{formatTime(position)}</span>
-              <span className="total">/ {formatTime(duration)}</span>
-            </div>
-
-            <div className="loop-box">
-              <button
-                className={`loop-toggle ${loopEnabled ? "on" : ""}`}
-                onClick={toggleLoop}
-                disabled={!loop}
-                title="Toggle loop (L)"
-              >
-                ⟲ Loop
-              </button>
-              {loop ? (
-                <>
-                  <LoopEdge label="In" value={loop.start} onNudge={(d) => nudgeLoop("start", d)} onSet={() => setLoopEdge("start", last.current.pos)} hotkey="[" />
-                  <LoopEdge label="Out" value={loop.end} onNudge={(d) => nudgeLoop("end", d)} onSet={() => setLoopEdge("end", last.current.pos)} hotkey="]" />
-                  <span className="loop-len">{(loop.end - loop.start).toFixed(2)}s</span>
-                  <button className="ghost small" onClick={() => { setLoop(null); setLoopEnabled(false); }} title="Clear loop">
-                    Clear
-                  </button>
-                </>
-              ) : (
-                <span className="hint">Drag across the waveform, or press <kbd>[</kbd> and <kbd>]</kbd>, to set a loop</span>
-              )}
-            </div>
-          </section>
-
-          <section className="bottom">
-            <Controls
+      <div className="main">
+        {track ? (
+          <>
+            <Inspector
+              track={track}
+              meta={meta}
               speed={speed}
               semitones={semitones}
               cents={cents}
               volume={volume}
+              loop={loop}
+              loopEnabled={loopEnabled}
               onSpeed={setSpeed}
               onSemitones={setSemitones}
               onCents={setCents}
               onVolume={setVolume}
+              onNudgeLoop={nudgeLoop}
+              onClearLoop={() => {
+                setLoop(null);
+                setLoopEnabled(false);
+              }}
             />
-            <Markers
-              markers={markers}
-              duration={duration}
-              position={position}
-              onJump={seek}
-              onAdd={addMarker}
-              onRename={(id, label) => setMarkers((ms) => ms.map((m) => (m.id === id ? { ...m, label } : m)))}
-              onDelete={(id) => setMarkers((ms) => ms.filter((m) => m.id !== id))}
-              onLoopSection={loopSection}
-            />
-          </section>
-        </main>
-      )}
-
-      {showHelp && <Shortcuts onClose={() => setShowHelp(false)} />}
-    </div>
-  );
-}
-
-function LoopEdge(props: { label: string; value: number; hotkey: string; onNudge: (d: number) => void; onSet: () => void }) {
-  return (
-    <div className="loop-edge">
-      <span className="label">{props.label}</span>
-      <button className="ghost tiny" onClick={() => props.onNudge(-NUDGE)} title={`Nudge −${NUDGE * 1000}ms`}>
-        ‹
-      </button>
-      <button className="time" onClick={props.onSet} title={`Set to playhead (${props.hotkey})`}>
-        {formatTime(props.value)}
-      </button>
-      <button className="ghost tiny" onClick={() => props.onNudge(NUDGE)} title={`Nudge +${NUDGE * 1000}ms`}>
-        ›
-      </button>
-    </div>
-  );
-}
-
-function EmptyState({ loading, onOpen, onRecent }: { loading: string | null; onOpen: () => void; onRecent: (p: string) => void }) {
-  const recents = recentFiles();
-  return (
-    <main className="empty-state">
-      {loading ? (
-        <div className="loading">
-          <div className="spinner" />
-          Decoding <strong>{loading}</strong>…
-        </div>
-      ) : (
-        <>
-          <div className="drop">
-            <h1>Drop a recording to start shedding</h1>
-            <p>MP3, M4A/AAC, WAV, AIFF, FLAC, OGG</p>
-            <button className="primary large" onClick={onOpen}>
-              Open audio file <kbd>⌘O</kbd>
-            </button>
-          </div>
-          {recents.length > 0 && (
-            <div className="recents">
-              <span className="label">Recent</span>
-              <ul>
-                {recents.map((p) => (
-                  <li key={p}>
-                    <button className="link" onClick={() => onRecent(p)} title={p}>
-                      {basename(p)}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            <div className="editor">
+              <Arrangement
+                name={meta?.title ?? track.name}
+                peaks={track.peaks}
+                peaksPerSecond={track.peaksPerSecond}
+                duration={duration}
+                position={position}
+                view={view}
+                loop={loop}
+                loopEnabled={loopEnabled}
+                markers={markers}
+                selectedMarker={selectedMarker}
+                editingMarker={editingMarker}
+                onSeek={seek}
+                onViewChange={setView}
+                onLoopChange={(r) => {
+                  setLoop(r);
+                  setLoopEnabled(true);
+                }}
+                onMarkerMove={(id, time) => updateMarker(id, { time })}
+                onMarkerSelect={setSelectedMarker}
+                onMarkerRename={(id, label) => updateMarker(id, { label })}
+                onEditMarker={setEditingMarker}
+                onContextMenu={openLaneMenu}
+              />
+              <Overview peaks={track.peaks} duration={duration} position={position} view={view} loop={loop} onViewChange={setView} />
             </div>
-          )}
-        </>
-      )}
-    </main>
+          </>
+        ) : (
+          <EmptyState loading={loading} onOpen={openFile} onImport={() => setDialog("import")} onRecent={(p) => loadPath(p)} />
+        )}
+      </div>
+
+      <KeyboardPanel
+        heard={track ? heard : NO_KEYS}
+        held={held}
+        sustained={sustained}
+        typing={typing}
+        typingOctave={typingOctave}
+        midiDevices={midiDevices}
+        midiMonitor={settings.midiMonitor}
+        synthVolume={settings.synthVolume}
+        onToggleTyping={() => setTyping((t) => !t)}
+        onMidiMonitor={(on) => setSettings((s) => ({ ...s, midiMonitor: on }))}
+        onSynthVolume={(v) => setSettings((s) => ({ ...s, synthVolume: v }))}
+        onNoteOn={(n) => pressNote(n, 96)}
+        onNoteOff={(n) => releaseNote(n)}
+      />
+
+      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {dialog === "help" && <Shortcuts onClose={() => setDialog(null)} />}
+      {dialog === "import" && <ImportDialog onClose={() => setDialog(null)} onImported={onImported} />}
+    </div>
+  );
+}
+
+function EmptyState(props: { loading: string | null; onOpen: () => void; onImport: () => void; onRecent: (p: string) => void }) {
+  const recents = recentFiles();
+  if (props.loading)
+    return (
+      <div className="empty">
+        <div className="status-line">
+          <span className="spinner" /> Opening {props.loading}…
+        </div>
+      </div>
+    );
+  return (
+    <div className="empty">
+      <div className="empty-card">
+        <h1>What are you transcribing?</h1>
+        <p>Drop an audio file here, or bring in a track from YouTube or Spotify.</p>
+        <div className="empty-actions">
+          <button className="primary large" onClick={props.onOpen}>
+            <FolderIcon /> Open file…
+          </button>
+          <button className="large" onClick={props.onImport}>
+            <LinkIcon /> Import from link…
+          </button>
+        </div>
+        {recents.length > 0 && (
+          <div className="recents">
+            <h2>Recent</h2>
+            <ul>
+              {recents.map((p) => (
+                <li key={p}>
+                  <button onClick={() => props.onRecent(p)} title={p}>
+                    {loadMeta(p)?.title ?? basename(p)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

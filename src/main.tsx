@@ -10,7 +10,9 @@ async function start() {
   if (import.meta.env.DEV && !isTauri()) {
     const mock = await import("./lib/browserMock");
     mock.installBrowserMock();
-    if (new URLSearchParams(location.search).has("demo")) demoPath = mock.seedDemo();
+    const params = new URLSearchParams(location.search);
+    if (params.has("demo")) demoPath = mock.seedDemo();
+    if (params.has("chord")) mock.holdDemoChord();
   }
   createRoot(document.getElementById("root")!).render(
     <StrictMode>

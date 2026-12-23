@@ -9,13 +9,17 @@
 //! - [`peaks`]: waveform overview data for the UI.
 //! - [`renderer`]: the real-time core. Time-stretch, pitch-shift, looping
 //!   and seeking, with no device dependency.
+//! - [`synth`]: a small piano-like synth for monitoring played notes.
+//! - [`analysis`]: per-key pitch strengths at the playhead.
 //! - [`engine`]: wires the renderer to the system output device (via cpal)
 //!   and exposes a thread-safe control API.
 
+pub mod analysis;
 pub mod decode;
 pub mod engine;
 pub mod peaks;
 pub mod renderer;
+pub mod synth;
 
 mod atomic;
 

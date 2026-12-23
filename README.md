@@ -7,17 +7,18 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 ![Shed: waveform with a loop and section markers, speed and pitch controls](docs/screenshot.png)
 <sub>UI shown in browser preview mode with demo data.</sub>
 
-> **Status: early.** The audio core (time-stretch, pitch-shift, looping) works. MIDI and notation are next. See the [roadmap](#roadmap).
+> **Status: early.** Playback, sections, MIDI and link import work. Recording what you play and notation are next. See the [roadmap](#roadmap).
 
 ## Features
 
-- **Slow down without changing pitch**, from 25% to 150%, using the [Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/) algorithm
-- **Transpose** ±12 semitones, plus **fine tuning in cents** for old records that aren't at A=440
-- **Loops**: drag across the waveform, or press `[` and `]` while listening. Nudge each edge 50 ms at a time. Loop points are crossfaded so they don't click.
-- **Section markers**: press `M` to mark the head, choruses or the bridge. Name them, jump with `1`–`9`, and loop any section with one click.
-- **Zoomable waveform** with an overview strip
+- **Slow down without changing pitch**, from 25% to 150%, using [Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/)
+- **Transpose** ±12 semitones, plus **fine tuning in cents** for old records that aren't at A440
+- **An arrangement view like a DAW's**: name your sections in a colored marker lane, drag to move them, double-click to rename, and right-click to change color, cycle or delete. A yellow cycle bar in the ruler sets the loop. Edges snap to sections and are crossfaded so they don't click.
+- **On-screen 88-key keyboard**: an orange glow shows the pitches sounding in the recording at the playhead (following your transposition), blue shows what you're playing, and chords are named jazz-style (`Dm9`, `C7(♭9)`, `F7(♯11)`, slash chords)
+- **MIDI input**: every connected keyboard is picked up automatically, including ones plugged in later, along with the sustain pedal. **Musical typing** (`⌘K`) plays notes from the computer keyboard through a built-in piano sound.
+- **Import from links**: paste a **YouTube** link to download the audio, or a **Spotify** track link. Spotify doesn't share its audio, so Shed reads the track's details and finds the same recording on YouTube, matched by length. This needs [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`brew install yt-dlp`).
 - **Keyboard-first**: press `?` in the app for every shortcut
-- Speed, pitch, loop and markers are **remembered for each file**
+- Speed, pitch, cycle and sections are **remembered for each track**
 - Opens MP3, M4A/AAC, WAV, AIFF, FLAC, OGG and ALAC
 
 ## Getting started
@@ -59,22 +60,45 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 
 ## Roadmap
 
+**Done**
 - [x] Time-stretch and pitch-shift engine
-- [x] Waveform, zoom, A/B loops with nudging, section markers
-- [ ] **MIDI input**: on-screen keyboard, note display, play along with a loop
-- [ ] **Spectrogram** on a piano-roll axis, with your MIDI notes overlaid on what's sounding
+- [x] Arrangement view: section markers, cycle bar, zoom, overview
+- [x] MIDI input with hot-plug, sustain pedal, musical typing, built-in piano sound
+- [x] On-screen keyboard showing what's sounding, plus chord naming
+- [x] Import from YouTube and Spotify links (Spotify via YouTube matching)
+
+**Next**
 - [ ] Record MIDI while playing along, stored against the original song's timeline
+- [ ] Piano-roll / spectrogram lane under the waveform
 - [ ] Swing-aware quantisation, then **notation view** and MusicXML/MIDI export
-- [ ] Speed trainer (gradually raise the tempo across loop passes)
-- [ ] EQ / band-pass filter to isolate bass or melody
 - [ ] Tap-tempo beat grid (bars and beats instead of seconds)
-- [ ] **System audio capture** (macOS ScreenCaptureKit): a rolling buffer for "grab the last 30 seconds" from any app
+- [ ] Speed trainer (gradually raise the tempo across cycle passes)
+- [ ] EQ / band-pass filter to isolate bass or melody
+
+**Platforms and distribution**
+- [ ] **Windows and Linux builds**: the code is cross-platform (cpal, midir, Symphonia, Tauri), and the release workflow already builds for all three
+- [ ] **GitHub Releases** with downloadable installers (`.dmg`, `.msi`/`.exe`, `.AppImage`/`.deb`)
+- [ ] Signed and notarized macOS builds, and a signed Windows installer
+- [ ] Auto-update through Tauri's updater
+
+**Later**
+- [ ] System audio capture (macOS ScreenCaptureKit): "grab the last 30 seconds" from any app, including Spotify
 - [ ] Machine learning helpers: note suggestions with [Basic Pitch](https://github.com/spotify/basic-pitch), stem separation with [Demucs](https://github.com/facebookresearch/demucs)
-- [ ] Project files (`.shed`) that bundle markers, loops and transcriptions
+- [ ] Project files (`.shed`) that bundle sections, cycles and transcriptions
+
+## Releasing
+
+Push a version tag and GitHub Actions builds installers for macOS (Apple Silicon and Intel), Windows and Linux, then attaches them to a **draft** release:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+Review the draft on the Releases page and publish it. Until the macOS build is signed and notarized, people will need to right-click the app and choose **Open** the first time.
 
 ## A note on audio sources
 
-Shed works with audio files you have. Streaming services (Spotify, Apple Music, YouTube) don't let apps read their audio, and their terms forbid downloading it. Planned system audio capture is meant for personal practice. Please respect artists' rights and the terms of the services you use.
+Link import uses yt-dlp, which you install yourself; Shed doesn't bundle it. Downloading from YouTube may go against its terms of service, and Spotify audio is never accessed directly. Shed is meant for personal practice and study. Please respect artists' rights and the terms of the services you use.
 
 ## Contributing
 

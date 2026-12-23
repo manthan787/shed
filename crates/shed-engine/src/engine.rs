@@ -9,6 +9,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use crossbeam_channel::{bounded, Receiver, Sender};
 
+use crate::analysis::{Analyzer, KEYS};
 use crate::decode::{decode_file, resample_stereo, to_stereo};
 use crate::peaks::compute_peaks;
 use crate::renderer::{
@@ -40,6 +41,9 @@ pub struct Engine {
     garbage: Receiver<Arc<Track>>,
     sample_rate: u32,
     track_frames: Mutex<usize>,
+    /// The loaded track, kept for analysis (the audio thread has its own Arc).
+    track: Mutex<Option<Arc<Track>>>,
+    analyzer: Mutex<Analyzer>,
     shutdown: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -48,7 +52,7 @@ impl Engine {
     /// Open the default output device and start the (initially silent) stream.
     pub fn new() -> Result<Self> {
         let shared = Arc::new(Shared::default());
-        let (cmd_tx, cmd_rx) = bounded::<Command>(64);
+        let (cmd_tx, cmd_rx) = bounded::<Command>(1024);
         let (garbage_tx, garbage_rx) = bounded::<Arc<Track>>(16);
         let (ready_tx, ready_rx) = bounded::<Result<u32>>(1);
         let (shutdown_tx, shutdown_rx) = bounded::<()>(1);
@@ -82,6 +86,8 @@ impl Engine {
             garbage: garbage_rx,
             sample_rate,
             track_frames: Mutex::new(0),
+            track: Mutex::new(None),
+            analyzer: Mutex::new(Analyzer::new()),
             shutdown: Some(shutdown_tx),
             thread: Some(thread),
         })
@@ -104,10 +110,14 @@ impl Engine {
         let frames = samples.len() / 2;
 
         self.shared.playing.store(false, Ordering::Relaxed);
-        self.send(Command::Load(Arc::new(Track {
+        let track = Arc::new(Track {
             samples,
             sample_rate: self.sample_rate,
-        })))?;
+        });
+        // Drop our previous reference before handing over the new track.
+        *self.track.lock().unwrap() = None;
+        self.send(Command::Load(track.clone()))?;
+        *self.track.lock().unwrap() = Some(track);
         *self.track_frames.lock().unwrap() = frames;
 
         Ok(TrackInfo {
@@ -176,6 +186,46 @@ impl Engine {
             (self.to_frames(a), self.to_frames(b))
         });
         self.send(Command::SetLoop(region))
+    }
+
+    /// Play a note on the built-in monitor synth.
+    pub fn note_on(&self, note: u8, velocity: u8) {
+        let _ = self.commands.try_send(Command::NoteOn {
+            note: note.min(127),
+            velocity: velocity.min(127),
+        });
+    }
+
+    pub fn note_off(&self, note: u8) {
+        let _ = self.commands.try_send(Command::NoteOff { note });
+    }
+
+    pub fn sustain(&self, on: bool) {
+        let _ = self.commands.try_send(Command::Sustain(on));
+    }
+
+    pub fn all_notes_off(&self) {
+        let _ = self.commands.try_send(Command::AllNotesOff);
+    }
+
+    pub fn set_synth_volume(&self, volume: f32) {
+        self.shared.synth_volume.store(volume.clamp(0.0, 2.0));
+    }
+
+    /// How strongly each of the 88 piano keys sounds at the playhead, as
+    /// heard (transposition included). All zeros when nothing is loaded.
+    pub fn key_strengths(&self) -> [f32; KEYS] {
+        let Some(track) = self.track.lock().unwrap().clone() else {
+            return [0.0; KEYS];
+        };
+        let center = self.shared.position.load(Ordering::Relaxed) as usize;
+        let semitones = self.shared.pitch_semitones.load();
+        self.analyzer.lock().unwrap().key_strengths(
+            &track.samples,
+            self.sample_rate,
+            center,
+            semitones,
+        )
     }
 
     fn to_frames(&self, seconds: f64) -> usize {

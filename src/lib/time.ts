@@ -11,3 +11,7 @@ export function formatTime(seconds: number, precise = true): string {
 }
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export function css(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}

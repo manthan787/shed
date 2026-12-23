@@ -22,6 +22,19 @@ function fakePeaks(duration: number, pps: number): number[] {
   return out;
 }
 
+/** A plausible "what's sounding" picture: a D-minor-ish voicing plus overtones. */
+function fakeKeys(t: number): number[] {
+  const keys = new Array(88).fill(0);
+  const chord = Math.floor(t / 4) % 2 === 0 ? [38, 50, 53, 57, 60, 64] : [36, 48, 52, 55, 59, 62];
+  for (const n of chord) {
+    const i = n - 21;
+    keys[i] = Math.max(keys[i], 0.85 + 0.15 * Math.sin(t * 3 + n));
+    if (keys[i + 12] !== undefined) keys[i + 12] = Math.max(keys[i + 12], 0.35);
+    if (keys[i + 19] !== undefined) keys[i + 19] = Math.max(keys[i + 19], 0.2);
+  }
+  return keys;
+}
+
 export function installBrowserMock() {
   mockWindows("main");
 
@@ -38,7 +51,7 @@ export function installBrowserMock() {
       }
     }
     lastTick = now;
-    emit("playback", { position: state.position, playing: state.playing });
+    emit("playback", { position: state.position, playing: state.playing, keys: fakeKeys(state.position) });
   }, 33);
 
   mockIPC(
@@ -77,6 +90,27 @@ export function installBrowserMock() {
           return;
         case "engine_status":
           return 48000;
+        case "midi_devices":
+          return ["Digital Piano"];
+        case "import_status":
+          return { ytdlpVersion: "2026.12.12", ffmpeg: true };
+        case "resolve_link":
+          return {
+            source: "spotify",
+            spotify: { title: "So What", artists: "Miles Davis, John Coltrane, Cannonball Adderley, Bill Evans", album: "Kind of Blue", duration: 563 },
+            candidates: [
+              { id: "a", title: "Miles Davis - So What (Official Audio)", channel: "Miles Davis", duration: 564, url: "" },
+              { id: "b", title: "Miles Davis - So What (Official Video)", channel: "Miles Davis", duration: 547, url: "" },
+              { id: "c", title: "So What - Kind of Blue 50th anniversary", channel: "Jazz Archive", duration: 273, url: "" },
+            ],
+            best: 0,
+          };
+        case "download_audio": {
+          for (let p = 0; p <= 100; p += 10) {
+            setTimeout(() => emit("import-progress", { percent: p }), p * 15);
+          }
+          return new Promise((r) => setTimeout(() => r({ path: DEMO_PATH, title: "So What" }), 1700));
+        }
         case "plugin:dialog|open":
           return DEMO_PATH;
         default:
@@ -88,6 +122,13 @@ export function installBrowserMock() {
 }
 
 /** Seed a demo session so the preview shows markers and a loop. */
+/** Simulate a chord held on a MIDI keyboard (for screenshots of the demo). */
+export function holdDemoChord() {
+  setTimeout(() => {
+    for (const note of [50, 53, 57, 60, 64]) emit("midi", { kind: "noteOn", note, velocity: 90 });
+  }, 600);
+}
+
 export function seedDemo(): string {
   const key = `shed:session:${DEMO_PATH}`;
   if (!localStorage.getItem(key)) {

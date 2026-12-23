@@ -1,0 +1,27 @@
+/** Small stroke icons, drawn on a 16px grid. */
+const base = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+
+export const PlayIcon = () => (
+  <svg {...base} stroke="none" fill="currentColor"><path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5Z" /></svg>
+);
+export const PauseIcon = () => (
+  <svg {...base} stroke="none" fill="currentColor"><rect x="4" y="3" width="2.8" height="10" rx=".7" /><rect x="9.2" y="3" width="2.8" height="10" rx=".7" /></svg>
+);
+export const ToStartIcon = () => (
+  <svg {...base} stroke="none" fill="currentColor"><rect x="3" y="3" width="1.8" height="10" rx=".6" /><path d="M13 3.6v8.8a.6.6 0 0 1-.92.5L5.6 8.5a.6.6 0 0 1 0-1l6.48-4.4a.6.6 0 0 1 .92.5Z" /></svg>
+);
+export const CycleIcon = () => (
+  <svg {...base}><path d="M3 6.5A4 4 0 0 1 7 2.5h3.5" /><path d="m9 1 1.5 1.5L9 4" /><path d="M13 9.5a4 4 0 0 1-4 4H5.5" /><path d="M7 15l-1.5-1.5L7 12" /></svg>
+);
+export const FolderIcon = () => (
+  <svg {...base}><path d="M2 4.5c0-.8.7-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9c-.8 0-1.5-.7-1.5-1.5Z" /></svg>
+);
+export const LinkIcon = () => (
+  <svg {...base}><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.1-2.1a3 3 0 0 0-4.2-4.2l-.7.7" /><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3.2 8.6a3 3 0 0 0 4.2 4.2l.7-.7" /></svg>
+);
+export const KeysIcon = () => (
+  <svg {...base}><rect x="1.5" y="3" width="13" height="10" rx="1.5" /><path d="M5.5 3v6M10.5 3v6M8 9v4M5.5 9v4M10.5 9v4" /></svg>
+);
+export const MidiIcon = () => (
+  <svg {...base}><circle cx="8" cy="8" r="6" /><circle cx="5" cy="7" r=".6" fill="currentColor" /><circle cx="11" cy="7" r=".6" fill="currentColor" /><circle cx="6.2" cy="10" r=".6" fill="currentColor" /><circle cx="9.8" cy="10" r=".6" fill="currentColor" /><circle cx="8" cy="5" r=".6" fill="currentColor" /></svg>
+);

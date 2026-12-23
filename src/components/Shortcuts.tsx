@@ -1,41 +1,55 @@
-const SHORTCUTS: [string, string][] = [
-  ["Space", "Play / pause"],
-  ["← / →", "Back / forward 1s (⇧ for 5s)"],
-  ["↑ / ↓", "Speed ±5%"],
-  ["[ / ]", "Set loop in / out at playhead"],
-  ["L", "Toggle loop"],
-  ["Esc", "Turn loop off"],
-  ["Enter", "Back to loop start (or song start)"],
-  ["M", "Add section marker"],
-  ["1 – 9", "Jump to section"],
-  ["− / =", "Transpose down / up a semitone"],
-  ["⌘O", "Open file"],
-  ["⌘ + scroll / pinch", "Zoom waveform"],
-  ["Scroll", "Pan waveform"],
-  ["Drag on waveform", "Select loop"],
-  ["Double-click a slider", "Reset it"],
+const GROUPS: [string, [string, string][]][] = [
+  ["Transport", [
+    ["Space", "Play or pause"],
+    ["Return", "Go to cycle start, or song start"],
+    ["← →", "Back or forward 1 s (with ⇧, 5 s)"],
+    ["↑ ↓", "Speed up or down 5%"],
+  ]],
+  ["Cycle and sections", [
+    ["C", "Turn cycle on or off"],
+    ["[ ]", "Set cycle start or end at the playhead"],
+    ["M", "Add a section marker at the playhead"],
+    ["1 – 9", "Jump to section"],
+    ["⌫", "Delete the selected section"],
+    ["Double-click a section", "Rename it"],
+    ["Right-click a section", "Colour, loop or delete"],
+    ["⌥ while dragging", "Turn off snapping"],
+  ]],
+  ["Pitch and notes", [
+    ["− =", "Transpose down or up a semitone"],
+    ["⌘K", "Musical typing: A–' play notes, Z X change octave"],
+  ]],
+  ["View and files", [
+    ["⌘ scroll or pinch", "Zoom"],
+    ["Scroll", "Move along the song"],
+    ["⌘O", "Open a file"],
+    ["⌘L", "Import from a link"],
+  ]],
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <header className="panel-header">
-          <span className="label">Keyboard shortcuts</span>
-          <button className="ghost icon" onClick={onClose}>
-            ×
-          </button>
-        </header>
-        <dl>
-          {SHORTCUTS.map(([k, v]) => (
-            <div key={k}>
-              <dt>
-                <kbd>{k}</kbd>
-              </dt>
-              <dd>{v}</dd>
-            </div>
+    <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog shortcuts" role="dialog" aria-labelledby="sc-title">
+        <h2 id="sc-title">Keyboard shortcuts</h2>
+        <div className="sc-grid">
+          {GROUPS.map(([title, rows]) => (
+            <section key={title}>
+              <h3>{title}</h3>
+              <dl>
+                {rows.map(([k, v]) => (
+                  <div key={k}>
+                    <dt><kbd>{k}</kbd></dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
           ))}
-        </dl>
+        </div>
+        <footer className="dialog-actions">
+          <button className="primary" onClick={onClose}>Done</button>
+        </footer>
       </div>
     </div>
   );

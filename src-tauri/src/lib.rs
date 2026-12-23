@@ -1,3 +1,6 @@
+mod import;
+mod midi;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -5,6 +8,8 @@ use std::time::Duration;
 use serde::Serialize;
 use shed_engine::Engine;
 use tauri::{Emitter, Manager, State};
+
+use midi::Midi;
 
 /// The audio engine, or the reason it couldn't start (e.g. no output device).
 struct AppState(Result<Arc<Engine>, String>);
@@ -32,6 +37,8 @@ struct TrackDto {
 struct PlaybackDto {
     position: f64,
     playing: bool,
+    /// Strength (0..1) of each of the 88 piano keys at the playhead.
+    keys: Vec<f32>,
 }
 
 #[tauri::command]
@@ -98,6 +105,41 @@ fn set_loop(state: State<'_, AppState>, region: Option<(f64, f64)>) -> Result<()
 }
 
 #[tauri::command]
+fn note_on(state: State<'_, AppState>, note: u8, velocity: u8) -> Result<(), String> {
+    state.engine()?.note_on(note, velocity);
+    Ok(())
+}
+
+#[tauri::command]
+fn note_off(state: State<'_, AppState>, note: u8) -> Result<(), String> {
+    state.engine()?.note_off(note);
+    Ok(())
+}
+
+#[tauri::command]
+fn all_notes_off(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.all_notes_off();
+    Ok(())
+}
+
+#[tauri::command]
+fn set_synth_volume(state: State<'_, AppState>, volume: f32) -> Result<(), String> {
+    state.engine()?.set_synth_volume(volume);
+    Ok(())
+}
+
+#[tauri::command]
+fn midi_devices(midi: State<'_, Midi>) -> Vec<String> {
+    midi.devices.lock().unwrap().clone()
+}
+
+/// Whether notes from MIDI devices also sound through Shed's synth.
+#[tauri::command]
+fn set_midi_monitor(midi: State<'_, Midi>, on: bool) {
+    midi.monitor.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
 fn engine_status(state: State<'_, AppState>) -> Result<u32, String> {
     Ok(state.engine()?.sample_rate())
 }
@@ -109,23 +151,27 @@ pub fn run() {
         .setup(|app| {
             let engine = Engine::new().map(Arc::new).map_err(|e| e.to_string());
 
-            // Stream the playhead to the UI at ~30 fps.
+            let midi = Midi::default();
             if let Ok(engine) = &engine {
-                let engine = engine.clone();
+                // Stream the playhead and pitch analysis to the UI at ~30 fps.
+                let e = engine.clone();
                 let handle = app.handle().clone();
                 std::thread::spawn(move || loop {
                     let _ = handle.emit(
                         "playback",
                         PlaybackDto {
-                            position: engine.position(),
-                            playing: engine.is_playing(),
+                            position: e.position(),
+                            playing: e.is_playing(),
+                            keys: e.key_strengths().to_vec(),
                         },
                     );
                     std::thread::sleep(Duration::from_millis(33));
                 });
+                midi.spawn(app.handle().clone(), engine.clone());
             }
 
             app.manage(AppState(engine));
+            app.manage(midi);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -137,7 +183,16 @@ pub fn run() {
             set_pitch,
             set_volume,
             set_loop,
-            engine_status
+            engine_status,
+            note_on,
+            note_off,
+            all_notes_off,
+            set_synth_volume,
+            midi_devices,
+            set_midi_monitor,
+            import::import_status,
+            import::resolve_link,
+            import::download_audio
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shed");

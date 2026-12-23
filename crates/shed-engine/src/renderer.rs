@@ -12,6 +12,7 @@ use crossbeam_channel::{Receiver, Sender};
 use signalsmith_stretch::Stretch;
 
 use crate::atomic::AtomicF32;
+use crate::synth::Synth;
 
 pub const MIN_SPEED: f32 = 0.1;
 pub const MAX_SPEED: f32 = 2.0;
@@ -50,6 +51,15 @@ pub enum Command {
     Seek(usize),
     /// Loop region as `(start, end)` frames, or `None` to disable looping.
     SetLoop(Option<(usize, usize)>),
+    NoteOn {
+        note: u8,
+        velocity: u8,
+    },
+    NoteOff {
+        note: u8,
+    },
+    Sustain(bool),
+    AllNotesOff,
 }
 
 /// Parameters and state shared between the audio thread and controllers.
@@ -59,6 +69,8 @@ pub struct Shared {
     pub speed: AtomicF32,
     pub pitch_semitones: AtomicF32,
     pub volume: AtomicF32,
+    /// Gain of the built-in synth used to monitor played notes.
+    pub synth_volume: AtomicF32,
     /// The frame currently being heard (latency-compensated).
     pub position: AtomicU64,
 }
@@ -70,6 +82,7 @@ impl Default for Shared {
             speed: AtomicF32::new(1.0),
             pitch_semitones: AtomicF32::new(0.0),
             volume: AtomicF32::new(1.0),
+            synth_volume: AtomicF32::new(0.8),
             position: AtomicU64::new(0),
         }
     }
@@ -95,6 +108,7 @@ pub struct Renderer {
     frac: f64,
     current_pitch: f32,
     input: Vec<f32>,
+    synth: Synth,
 }
 
 impl Renderer {
@@ -119,13 +133,20 @@ impl Renderer {
             frac: 0.0,
             current_pitch: 0.0,
             input: vec![0.0; max_input_frames * 2],
+            synth: Synth::new(sample_rate),
         }
     }
 
     /// Fill `out` (interleaved stereo) with the next block of audio.
     pub fn render(&mut self, out: &mut [f32]) {
         self.drain_commands();
+        self.render_track(out);
+        self.synth.volume = self.shared.synth_volume.load();
+        self.synth.mix_into(out);
+    }
 
+    /// Render the (stretched, looped) recording, or silence when paused.
+    fn render_track(&mut self, out: &mut [f32]) {
         let Some(track) = self.track.clone() else {
             out.fill(0.0);
             return;
@@ -193,6 +214,10 @@ impl Renderer {
                     self.loop_region = region.filter(|(s, e)| e > s);
                     self.since_wrap = usize::MAX;
                 }
+                Command::NoteOn { note, velocity } => self.synth.note_on(note, velocity),
+                Command::NoteOff { note } => self.synth.note_off(note),
+                Command::Sustain(on) => self.synth.set_sustain(on),
+                Command::AllNotesOff => self.synth.all_notes_off(),
             }
         }
     }
@@ -350,6 +375,18 @@ mod tests {
             assert!((start..=end).contains(&pos), "position {pos} outside loop");
         }
         assert!(shared.playing.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn synth_sounds_while_paused() {
+        let (mut r, _shared, tx) = setup(1.0);
+        tx.send(Command::NoteOn {
+            note: 64,
+            velocity: 100,
+        })
+        .unwrap();
+        let out = render_secs(&mut r, 0.1);
+        assert!(out.iter().any(|s| s.abs() > 0.01));
     }
 
     #[test]
