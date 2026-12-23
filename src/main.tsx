@@ -6,17 +6,20 @@ import "./styles.css";
 
 async function start() {
   let demoPath: string | undefined;
+  const params = new URLSearchParams(location.search);
   // Outside Tauri (plain `pnpm dev` in a browser), use the mocked engine.
   if (import.meta.env.DEV && !isTauri()) {
     const mock = await import("./lib/browserMock");
     mock.installBrowserMock();
-    const params = new URLSearchParams(location.search);
     if (params.has("demo")) demoPath = mock.seedDemo();
     if (params.has("chord")) mock.holdDemoChord();
   }
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <App initialPath={demoPath} />
+      <App
+        initialPath={demoPath}
+        preview={import.meta.env.DEV ? { library: params.has("library"), view: params.get("view") ?? undefined, lick: params.get("lick") ?? undefined } : undefined}
+      />
     </StrictMode>,
   );
 }

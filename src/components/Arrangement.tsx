@@ -1,21 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markerColor, type Marker, type Region, type View } from "../lib/types";
 import { clamp, css, formatTime } from "../lib/time";
+import { engine, type TimedNote, type WaveDetail } from "../lib/engine";
+import { noteName } from "../lib/chords";
 
 /** Heights of the stacked lanes, in CSS pixels. */
 export const MARKER_H = 26;
-export const RULER_H = 24;
+export const RULER_H = 30;
 const TOP = MARKER_H + RULER_H;
 const EDGE_PX = 6;
 const DRAG_PX = 3;
 const SNAP_PX = 8;
-const MIN_VIEW_SECS = 0.25;
+const MIN_VIEW_SECS = 0.004; // deep enough to see individual samples
+/** Below this many coarse peaks per pixel, fetch full-resolution detail. */
+const DETAIL_BELOW_PEAKS_PER_PX = 2;
 
 export type LaneHit = { kind: "marker"; marker: Marker } | { kind: "lane"; time: number };
+
+/** What the MIDI track shows: a take, a saved lick, or notes being recorded. */
+export interface MidiClip {
+  label: string;
+  notes: TimedNote[];
+  /** Region box to draw; defaults to the notes' span. */
+  region?: Region;
+  kind: "take" | "lick" | "live";
+}
+
+/** Saved licks from this recording, drawn as boxes on the MIDI track. */
+export interface LickBox {
+  id: string;
+  title: string;
+  region: Region;
+}
 
 interface Props {
   name: string;
   peaks: number[];
+  rms: number[];
+  /** Vertical (amplitude) zoom factor. */
+  ampZoom: number;
+  onAmpZoom: (z: number) => void;
   peaksPerSecond: number;
   duration: number;
   position: number;
@@ -25,6 +49,10 @@ interface Props {
   markers: Marker[];
   selectedMarker: string | null;
   editingMarker: string | null;
+  clip: MidiClip | null;
+  lickBoxes: LickBox[];
+  recording: boolean;
+  onSelectLick: (id: string) => void;
   onSeek: (t: number) => void;
   onViewChange: (v: View) => void;
   onLoopChange: (r: Region) => void;
@@ -36,14 +64,24 @@ interface Props {
 }
 
 type Drag =
-  | { kind: "pending"; x: number; t: number; zone: "ruler" | "wave" }
+  | { kind: "pending"; x: number; y: number; t: number; zone: "ruler" | "wave" }
+  | { kind: "zoom"; y: number; anchor: number; anchorX: number; span: number }
   | { kind: "select"; anchor: number }
   | { kind: "edge"; edge: "start" | "end" }
   | { kind: "moveLoop"; offset: number; length: number }
   | { kind: "marker"; id: string; offset: number; x: number; moved: boolean };
 
+/** Ruler label with enough precision for the tick spacing. */
+function rulerLabel(t: number, step: number) {
+  if (step >= 1) return formatTime(t, false);
+  if (step >= 0.01) return formatTime(t, true);
+  const m = Math.floor(t / 60);
+  const sec = (t - m * 60).toFixed(3).padStart(6, "0");
+  return `${m}:${sec}`;
+}
+
 function tickStep(secsPerPx: number) {
-  const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+  const steps = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   return steps.find((s) => s / secsPerPx >= 90) ?? 600;
 }
 
@@ -62,6 +100,9 @@ export function Arrangement(props: Props) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const drag = useRef<Drag | null>(null);
   const [cursor, setCursor] = useState("default");
+  const [detail, setDetail] = useState<{ start: number; end: number; columns: number; data: WaveDetail } | null>(null);
+  const inFlight = useRef(false);
+  const wanted = useRef<{ start: number; end: number; columns: number } | null>(null);
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
@@ -75,6 +116,35 @@ export function Arrangement(props: Props) {
     (x: number) => clamp(view.start + (x / Math.max(1, size.w)) * span, 0, duration),
     [view.start, span, size.w, duration],
   );
+
+  // Deep zoom: ask the engine for full-resolution detail of the visible
+  // window. One request in flight at a time; the latest view wins.
+  useEffect(() => {
+    if (size.w === 0) return;
+    const columns = Math.round(size.w * Math.min(2, window.devicePixelRatio || 1));
+    const peaksPerPx = ((view.end - view.start) * peaksPerSecond) / size.w;
+    if (peaksPerPx >= DETAIL_BELOW_PEAKS_PER_PX) {
+      wanted.current = null;
+      return;
+    }
+    wanted.current = { start: view.start, end: view.end, columns };
+    const pump = () => {
+      const req = wanted.current;
+      if (inFlight.current || !req) return;
+      inFlight.current = true;
+      engine
+        .waveform(req.start, req.end, req.columns)
+        .then((data) => {
+          if (data) setDetail({ ...req, data });
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight.current = false;
+          if (wanted.current && wanted.current !== req) pump();
+        });
+    };
+    pump();
+  }, [view.start, view.end, size.w, peaksPerSecond]);
 
   const sectionEnd = useCallback(
     (i: number) => markers[i + 1]?.time ?? duration,
@@ -104,7 +174,12 @@ export function Arrangement(props: Props) {
       regionHead: css("--region-head"),
       wave: css("--wave"),
       wavePlayed: css("--wave-played"),
+      waveDim: css("--wave-dim"),
       playhead: css("--playhead"),
+      midiRegion: css("--midi-region"),
+      midiHead: css("--midi-head"),
+      midiNote: css("--midi-note"),
+      rec: css("--rec"),
     };
     const font = getComputedStyle(document.documentElement).fontFamily;
 
@@ -133,14 +208,16 @@ export function Arrangement(props: Props) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = c.dim;
       ctx.fillRect(x - 0.5, TOP - (major ? 8 : 4), 1, major ? 7 : 3);
-      if (major) ctx.fillText(formatTime(t, step < 1), x + 4, MARKER_H + 9);
+      if (major) ctx.fillText(rulerLabel(t, step), x + 4, MARKER_H + RULER_H - 9);
     }
 
     // Region: the recording as one clip.
     const rx0 = tToX(0);
     const rx1 = tToX(duration);
+    const trackH = h - TOP;
+    const midiH = Math.round(Math.max(90, trackH * 0.36));
     const ry = TOP + 6;
-    const rh = h - ry - 6;
+    const rh = trackH - midiH - 12;
     const head = 18;
     ctx.save();
     roundRect(ctx, rx0 + 1, ry, rx1 - rx0 - 2, rh, 5);
@@ -153,22 +230,145 @@ export function Arrangement(props: Props) {
     ctx.font = `600 11px ${font}`;
     ctx.fillText(name, Math.max(rx0, 0) + 8, ry + head / 2 + 0.5);
 
-    // Waveform.
+    // Waveform: peak envelope with an RMS core, like a DAW. Uses coarse
+    // peaks when zoomed out and full-resolution detail when zoomed in.
     const top = ry + head;
-    const mid = top + (rh - head) / 2;
-    const amp = ((rh - head) / 2) * 0.82;
+    const mid = Math.round(top + (rh - head) / 2) + 0.5;
+    const amp = ((rh - head) / 2) * 0.9;
     const playX = tToX(position);
-    for (let px = Math.max(0, Math.floor(rx0)); px < Math.min(w, rx1); px++) {
-      const t0 = view.start + px * secsPerPx;
-      let i0 = Math.floor(t0 * peaksPerSecond);
-      const i1 = Math.max(i0 + 1, Math.ceil((t0 + secsPerPx) * peaksPerSecond));
-      let p = 0;
-      for (; i0 < i1 && i0 < peaks.length; i0++) p = Math.max(p, peaks[i0]);
-      const bh = Math.max(0.5, p * amp);
-      ctx.fillStyle = px < playX ? c.wavePlayed : c.wave;
-      ctx.fillRect(px, mid - bh, 1, bh * 2);
+    // Amplitude zoom scales the wave; peaks beyond the lane are clipped.
+    const yOf = (v: number) => mid - Math.max(-1, Math.min(1, v * props.ampZoom)) * amp;
+    ctx.fillStyle = c.grid;
+    ctx.fillRect(Math.max(0, rx0), mid - 0.5, Math.min(w, rx1) - Math.max(0, rx0), 1);
+    const useDetail = detail && Math.abs(detail.start - view.start) < span * 0.02 && Math.abs(detail.end - view.end) < span * 0.02;
+    if (useDetail && detail.data.kind === "samples") {
+      // Individual samples: a line, with dots when there's room.
+      const d = detail.data;
+      const xs = (i: number) => tToX((d.first + i) / d.sampleRate);
+      const pxPerSample = w / (span * d.sampleRate);
+      ctx.strokeStyle = c.wavePlayed;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      d.samples.forEach((v, i) => (i === 0 ? ctx.moveTo(xs(i), yOf(v)) : ctx.lineTo(xs(i), yOf(v))));
+      ctx.stroke();
+      if (pxPerSample > 6) {
+        ctx.fillStyle = c.wavePlayed;
+        d.samples.forEach((v, i) => {
+          ctx.beginPath();
+          ctx.arc(xs(i), yOf(v), 2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    } else {
+      const columns = useDetail && detail.data.kind === "columns" ? detail.data : null;
+      const n = columns ? columns.min.length : Math.ceil(w);
+      const colW = w / n;
+      for (let i = 0; i < n; i++) {
+        const x = i * colW;
+        if (x + colW < rx0 || x > rx1) continue;
+        let lo: number, hi: number, r: number;
+        if (columns) {
+          lo = columns.min[i];
+          hi = columns.max[i];
+          r = columns.rms[i];
+        } else {
+          const t0 = view.start + x * (span / w);
+          let i0 = Math.floor(t0 * peaksPerSecond);
+          const i1 = Math.max(i0 + 1, Math.ceil((t0 + colW * (span / w)) * peaksPerSecond));
+          let p = 0;
+          let sq = 0;
+          let cnt = 0;
+          for (; i0 < i1 && i0 < peaks.length; i0++) {
+            p = Math.max(p, peaks[i0]);
+            sq += (props.rms[i0] ?? 0) ** 2;
+            cnt++;
+          }
+          if (cnt === 0) continue;
+          lo = -p;
+          hi = p;
+          r = Math.sqrt(sq / cnt);
+        }
+        const played = x < playX;
+        ctx.fillStyle = played ? c.wave : c.waveDim;
+        const y0 = yOf(hi);
+        const y1 = yOf(lo);
+        ctx.fillRect(x, y0, Math.max(1, colW - (colW > 3 ? 0.5 : 0)), Math.max(1, y1 - y0));
+        ctx.fillStyle = played ? c.wavePlayed : c.wave;
+        const ry0 = yOf(Math.min(hi, r));
+        const ry1 = yOf(Math.max(lo, -r));
+        if (ry1 > ry0) ctx.fillRect(x, ry0, Math.max(1, colW - (colW > 3 ? 0.5 : 0)), ry1 - ry0);
+      }
     }
     ctx.restore();
+
+    // MIDI track: divider, saved lick boxes, then the current clip.
+    const my = TOP + trackH - midiH;
+    ctx.fillStyle = c.line;
+    ctx.fillRect(0, my - 1, w, 1);
+    const mTop = my + 5;
+    const mH = midiH - 10;
+    for (const box of props.lickBoxes) {
+      const x0 = tToX(box.region.start);
+      const x1 = tToX(box.region.end);
+      if (x1 < 0 || x0 > w) continue;
+      roundRect(ctx, x0, mTop, x1 - x0, mH, 4);
+      ctx.strokeStyle = c.midiHead;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = c.dim;
+      ctx.font = `500 10.5px ${font}`;
+      ctx.fillText(box.title, x0 + 6, mTop + mH - 9);
+    }
+    const clip = props.clip;
+    if (clip && (clip.notes.length > 0 || clip.kind === "live")) {
+      const span = clip.region ?? {
+        start: Math.min(...clip.notes.map((n) => n.start), position) - 0.1,
+        end: Math.max(...clip.notes.map((n) => n.end), clip.kind === "live" ? position : 0) + 0.1,
+      };
+      const x0 = tToX(span.start);
+      const x1 = tToX(span.end);
+      const mhead = 16;
+      ctx.save();
+      roundRect(ctx, x0, mTop, Math.max(24, x1 - x0), mH, 4);
+      ctx.clip();
+      ctx.fillStyle = clip.kind === "live" ? "rgba(255,69,58,0.14)" : c.midiRegion;
+      ctx.fillRect(x0, mTop, Math.max(24, x1 - x0), mH);
+      ctx.fillStyle = clip.kind === "live" ? c.rec : c.midiHead;
+      ctx.fillRect(x0, mTop, Math.max(24, x1 - x0), mhead);
+      ctx.fillStyle = clip.kind === "live" ? "#fff" : c.text;
+      ctx.font = `600 10.5px ${font}`;
+      ctx.fillText(clip.label, Math.max(x0, 0) + 6, mTop + mhead / 2 + 0.5);
+      if (clip.notes.length) {
+        const pitches = clip.notes.map((n) => n.pitch);
+        let lo = Math.min(...pitches) - 2;
+        let hi = Math.max(...pitches) + 2;
+        if (hi - lo < 14) {
+          const midP = (hi + lo) / 2;
+          lo = Math.floor(midP - 7);
+          hi = Math.ceil(midP + 7);
+        }
+        const area = mH - mhead - 6;
+        const rowH = Math.max(1.5, area / (hi - lo + 1));
+        ctx.fillStyle = c.midiNote;
+        for (const n of clip.notes) {
+          const nx0 = tToX(n.start);
+          const nx1 = Math.max(nx0 + 2, tToX(n.end));
+          if (nx1 < 0 || nx0 > w) continue;
+          const ny = mTop + mhead + 3 + (hi - n.pitch) * rowH;
+          ctx.globalAlpha = 0.55 + 0.45 * (n.velocity / 127);
+          roundRect(ctx, nx0, ny, nx1 - nx0, Math.max(2, rowH - 1), 1.5);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        // Range labels on the clip's left edge.
+        ctx.fillStyle = c.dim;
+        ctx.font = `500 9px ${font}`;
+        ctx.fillText(noteName(hi), Math.max(x0, 0) + 4, mTop + mhead + 8);
+        ctx.fillText(noteName(lo), Math.max(x0, 0) + 4, mTop + mH - 5);
+      }
+      ctx.restore();
+    }
 
     // Section boundaries through the track.
     markers.forEach((m, i) => {
@@ -188,7 +388,8 @@ export function Arrangement(props: Props) {
       const x0 = tToX(loop.start);
       const x1 = tToX(loop.end);
       const color = loopEnabled ? c.cycle : c.cycleOff;
-      roundRect(ctx, x0, MARKER_H + 3, x1 - x0, RULER_H - 7, 3);
+      // Cycle bar sits in the top half of the ruler; time labels stay readable below.
+      roundRect(ctx, x0, MARKER_H + 2, x1 - x0, 11, 3);
       ctx.globalAlpha = loopEnabled ? 0.9 : 0.6;
       ctx.fillStyle = color;
       ctx.fill();
@@ -201,7 +402,7 @@ export function Arrangement(props: Props) {
       if (x1 - x0 > 60) {
         ctx.fillStyle = "rgba(0,0,0,0.72)";
         ctx.font = `600 10px ${font}`;
-        ctx.fillText(`${(loop.end - loop.start).toFixed(2)} s`, x0 + 6, MARKER_H + RULER_H / 2 - 0.5);
+        ctx.fillText(`${(loop.end - loop.start).toFixed(2)} s`, x0 + 6, MARKER_H + 8);
       }
     }
 
@@ -236,7 +437,7 @@ export function Arrangement(props: Props) {
     // Playhead.
     if (playX >= -6 && playX <= w + 6) {
       const x = Math.round(playX);
-      ctx.fillStyle = c.playhead;
+      ctx.fillStyle = props.recording ? c.rec : c.playhead;
       ctx.fillRect(x - 0.5, MARKER_H, 1.5, h - MARKER_H);
       ctx.beginPath();
       ctx.moveTo(x - 5.5, MARKER_H);
@@ -245,7 +446,7 @@ export function Arrangement(props: Props) {
       ctx.closePath();
       ctx.fill();
     }
-  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, tToX, sectionEnd]);
+  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clip, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd]);
 
   // ---------- Zoom / pan ----------
   useEffect(() => {
@@ -254,7 +455,9 @@ export function Arrangement(props: Props) {
       e.preventDefault();
       const rect = el.getBoundingClientRect();
       const x = e.clientX - rect.left;
-      if (e.ctrlKey || e.metaKey) {
+      if (e.altKey) {
+        props.onAmpZoom(clamp(props.ampZoom * Math.exp(-e.deltaY * 0.01), 1, 16));
+      } else if (e.ctrlKey || e.metaKey) {
         const newSpan = clamp(span * Math.exp(e.deltaY * 0.01), MIN_VIEW_SECS, duration);
         const anchor = view.start + (x / rect.width) * span;
         const start = clamp(anchor - (x / rect.width) * newSpan, 0, duration - newSpan);
@@ -323,10 +526,19 @@ export function Arrangement(props: Props) {
       if (part === "start" || part === "end") drag.current = { kind: "edge", edge: part };
       else if (part === "body" && loop)
         drag.current = { kind: "moveLoop", offset: t - loop.start, length: loop.end - loop.start };
-      else drag.current = { kind: "pending", x, t, zone: "ruler" };
+      else drag.current = { kind: "pending", x, y, t, zone: "ruler" };
       return;
     }
-    drag.current = { kind: "pending", x, t, zone: "wave" };
+    const midiTop = TOP + (size.h - TOP) - Math.round(Math.max(90, (size.h - TOP) * 0.36));
+    if (y >= midiTop) {
+      const box = props.lickBoxes.find((b) => t >= b.region.start && t <= b.region.end);
+      if (box) {
+        props.onSelectLick(box.id);
+        drag.current = null;
+        return;
+      }
+    }
+    drag.current = { kind: "pending", x, y, t, zone: "wave" };
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -342,6 +554,18 @@ export function Arrangement(props: Props) {
     }
     const t = xToT(x);
     const free = e.altKey;
+    if (d.kind === "zoom") {
+      // Drag down to zoom in, up to zoom out, around where the drag started.
+      const newSpan = clamp(d.span * Math.exp((y - d.y) * -0.012), MIN_VIEW_SECS, duration);
+      const start = clamp(d.anchor - (d.anchorX / size.w) * newSpan, 0, duration - newSpan);
+      props.onViewChange({ start, end: start + newSpan });
+      return;
+    }
+    if (d.kind === "pending" && d.zone === "ruler" && Math.abs(y - d.y) > 4 && Math.abs(y - d.y) > Math.abs(x - d.x)) {
+      drag.current = { kind: "zoom", y: d.y, anchor: d.t, anchorX: d.x, span };
+      setCursor("zoom-in");
+      return;
+    }
     if (d.kind === "pending" && Math.abs(x - d.x) > DRAG_PX) drag.current = { kind: "select", anchor: snap(d.t, free) };
     const cur = drag.current!;
     if (cur.kind === "select") {

@@ -7,6 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
 use signalsmith_stretch::Stretch;
@@ -60,6 +61,18 @@ pub enum Command {
     },
     Sustain(bool),
     AllNotesOff,
+    /// Notes to play through the synth in time with the recording (e.g. a
+    /// transcription), or `None` to stop.
+    SetGuide(Option<Arc<Vec<GuideNote>>>),
+}
+
+/// A note on the recording's timeline, in frames. Sorted by `start`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GuideNote {
+    pub start: usize,
+    pub end: usize,
+    pub note: u8,
+    pub velocity: u8,
 }
 
 /// Parameters and state shared between the audio thread and controllers.
@@ -71,8 +84,22 @@ pub struct Shared {
     pub volume: AtomicF32,
     /// Gain of the built-in synth used to monitor played notes.
     pub synth_volume: AtomicF32,
-    /// The frame currently being heard (latency-compensated).
+    /// The frame leaving the renderer (stretcher latency compensated).
     pub position: AtomicU64,
+    /// When `position` was last published, in ns since `epoch`.
+    pub position_at_ns: AtomicU64,
+    /// Device output latency: time from render to the speakers, in ns.
+    pub output_latency_ns: AtomicU64,
+    /// Active loop as frames; `loop_end == 0` means no loop.
+    pub loop_start: AtomicU64,
+    pub loop_end: AtomicU64,
+    pub epoch: Instant,
+}
+
+impl Shared {
+    pub fn now_ns(&self) -> u64 {
+        self.epoch.elapsed().as_nanos() as u64
+    }
 }
 
 impl Default for Shared {
@@ -84,6 +111,11 @@ impl Default for Shared {
             volume: AtomicF32::new(1.0),
             synth_volume: AtomicF32::new(0.8),
             position: AtomicU64::new(0),
+            position_at_ns: AtomicU64::new(0),
+            output_latency_ns: AtomicU64::new(0),
+            loop_start: AtomicU64::new(0),
+            loop_end: AtomicU64::new(0),
+            epoch: Instant::now(),
         }
     }
 }
@@ -109,6 +141,11 @@ pub struct Renderer {
     current_pitch: f32,
     input: Vec<f32>,
     synth: Synth,
+    guide: Option<Arc<Vec<GuideNote>>>,
+    /// Guide notes currently sounding, by MIDI note number.
+    guide_on: [bool; 128],
+    /// Heard position at the end of the previous block, for guide scheduling.
+    last_heard: usize,
 }
 
 impl Renderer {
@@ -134,6 +171,9 @@ impl Renderer {
             current_pitch: 0.0,
             input: vec![0.0; max_input_frames * 2],
             synth: Synth::new(sample_rate),
+            guide: None,
+            guide_on: [false; 128],
+            last_heard: 0,
         }
     }
 
@@ -152,6 +192,7 @@ impl Renderer {
             return;
         };
         if !self.shared.playing.load(Ordering::Relaxed) {
+            self.guide_all_off();
             out.fill(0.0);
             return;
         }
@@ -187,14 +228,71 @@ impl Renderer {
         }
 
         let heard = self.heard_position(speed);
+        self.schedule_guide(heard);
         if self.loop_region.is_none() && heard >= track.frames() {
             // Reached the end: stop and park the playhead there.
             self.shared.playing.store(false, Ordering::Relaxed);
             self.seek(track.frames());
         }
+        self.publish_position(heard.min(track.frames()));
+    }
+
+    fn publish_position(&self, frame: usize) {
+        self.shared.position.store(frame as u64, Ordering::Relaxed);
         self.shared
-            .position
-            .store(heard.min(track.frames()) as u64, Ordering::Relaxed);
+            .position_at_ns
+            .store(self.shared.now_ns(), Ordering::Relaxed);
+    }
+
+    /// Start and stop guide notes that fall between the previous and the
+    /// current heard position. Handles the jump back at a loop boundary.
+    fn schedule_guide(&mut self, heard: usize) {
+        let from = self.last_heard;
+        self.last_heard = heard;
+        let Some(guide) = self.guide.clone() else {
+            return;
+        };
+        if heard < from {
+            // Wrapped (loop): finish the pass, then start from the loop start.
+            if let Some((start, end)) = self.loop_region {
+                self.guide_range(&guide, from, end);
+                self.guide_all_off();
+                self.guide_range(&guide, start, heard);
+            } else {
+                self.guide_all_off();
+            }
+        } else {
+            self.guide_range(&guide, from, heard);
+        }
+    }
+
+    fn guide_range(&mut self, guide: &[GuideNote], from: usize, to: usize) {
+        for n in guide.iter().take_while(|n| n.start < to.max(from)) {
+            if n.end >= from && n.end < to && self.guide_on[n.note as usize] {
+                self.synth.note_off(n.note);
+                self.guide_on[n.note as usize] = false;
+            }
+            if n.start >= from && n.start < to {
+                self.synth.note_on(n.note, n.velocity);
+                self.guide_on[n.note as usize] = true;
+            }
+        }
+        // Notes whose start came before `from` but end inside the window.
+        for n in guide.iter() {
+            if n.start < from && n.end >= from && n.end < to && self.guide_on[n.note as usize] {
+                self.synth.note_off(n.note);
+                self.guide_on[n.note as usize] = false;
+            }
+        }
+    }
+
+    fn guide_all_off(&mut self) {
+        for (note, on) in self.guide_on.iter_mut().enumerate() {
+            if *on {
+                self.synth.note_off(note as u8);
+                *on = false;
+            }
+        }
     }
 
     fn drain_commands(&mut self) {
@@ -207,12 +305,22 @@ impl Renderer {
                         let _ = self.garbage.try_send(old);
                     }
                     self.loop_region = None;
+                    self.shared.loop_end.store(0, Ordering::Relaxed);
+                    self.guide = None;
+                    self.guide_all_off();
                     self.seek(0);
                 }
                 Command::Seek(frame) => self.seek(frame),
                 Command::SetLoop(region) => {
                     self.loop_region = region.filter(|(s, e)| e > s);
                     self.since_wrap = usize::MAX;
+                    let (s, e) = self.loop_region.unwrap_or((0, 0));
+                    self.shared.loop_start.store(s as u64, Ordering::Relaxed);
+                    self.shared.loop_end.store(e as u64, Ordering::Relaxed);
+                }
+                Command::SetGuide(guide) => {
+                    self.guide_all_off();
+                    self.guide = guide;
                 }
                 Command::NoteOn { note, velocity } => self.synth.note_on(note, velocity),
                 Command::NoteOff { note } => self.synth.note_off(note),
@@ -240,7 +348,9 @@ impl Renderer {
         let speed = self.shared.speed.load().clamp(MIN_SPEED, MAX_SPEED);
         self.stretch
             .seek(&track.samples[start * 2..frame * 2], speed as f64);
-        self.shared.position.store(frame as u64, Ordering::Relaxed);
+        self.last_heard = frame;
+        self.guide_all_off();
+        self.publish_position(frame);
     }
 
     /// Copy `count` input frames into `self.input`, wrapping at the loop end
@@ -387,6 +497,25 @@ mod tests {
         .unwrap();
         let out = render_secs(&mut r, 0.1);
         assert!(out.iter().any(|s| s.abs() > 0.01));
+    }
+
+    #[test]
+    fn guide_notes_play_in_time() {
+        let (mut r, shared, tx) = setup(2.0);
+        let guide = vec![GuideNote {
+            start: RATE as usize / 2,
+            end: RATE as usize,
+            note: 72,
+            velocity: 100,
+        }];
+        tx.send(Command::SetGuide(Some(Arc::new(guide)))).unwrap();
+        shared.playing.store(true, Ordering::Relaxed);
+        render_secs(&mut r, 0.3);
+        assert!(!r.guide_on[72], "too early");
+        render_secs(&mut r, 0.5);
+        assert!(r.guide_on[72], "should be sounding around 0.5-0.8s");
+        render_secs(&mut r, 0.6);
+        assert!(!r.guide_on[72], "should have ended");
     }
 
     #[test]

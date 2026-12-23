@@ -14,6 +14,15 @@ use tauri::{AppHandle, Emitter};
 
 const RESCAN_INTERVAL: Duration = Duration::from_millis(1500);
 
+/// A MIDI event stamped with where it happened in the original recording.
+#[derive(Clone, Serialize)]
+pub struct TimedEvent {
+    /// Seconds on the recording's timeline (see `Engine::source_time`).
+    time: f64,
+    #[serde(flatten)]
+    event: MidiEvent,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum MidiEvent {
@@ -100,6 +109,7 @@ impl Midi {
                 "shed-input",
                 move |_stamp, msg, _| {
                     let Some(event) = parse(msg) else { return };
+                    let time = engine.source_time();
                     if monitor.load(Ordering::Relaxed) {
                         match &event {
                             MidiEvent::NoteOn { note, velocity } => {
@@ -110,7 +120,7 @@ impl Midi {
                             MidiEvent::AllNotesOff => engine.all_notes_off(),
                         }
                     }
-                    let _ = app.emit("midi", event);
+                    let _ = app.emit("midi", TimedEvent { time, event });
                 },
                 (),
             )

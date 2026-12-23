@@ -9,8 +9,15 @@ export interface Track {
   sourceChannels: number;
   /** Peak amplitudes (0..1), `peaksPerSecond` per second. */
   peaks: number[];
+  /** RMS levels at the same resolution as `peaks`. */
+  rms: number[];
   peaksPerSecond: number;
 }
+
+/** Full-resolution waveform for a window (see `waveform` command). */
+export type WaveDetail =
+  | { kind: "columns"; min: number[]; max: number[]; rms: number[] }
+  | { kind: "samples"; first: number; samples: number[]; sampleRate: number };
 
 export interface PlaybackEvent {
   position: number;
@@ -19,11 +26,21 @@ export interface PlaybackEvent {
   keys: number[];
 }
 
-export type MidiEvent =
+/** MIDI input, stamped with `time`: seconds on the recording's timeline. */
+export type MidiEvent = { time: number } & (
   | { kind: "noteOn"; note: number; velocity: number }
   | { kind: "noteOff"; note: number }
   | { kind: "sustain"; on: boolean }
-  | { kind: "allNotesOff" };
+  | { kind: "allNotesOff" }
+);
+
+/** A note on the recording's timeline (seconds). */
+export interface TimedNote {
+  pitch: number;
+  start: number;
+  end: number;
+  velocity: number;
+}
 
 export interface ImportStatus {
   ytdlpVersion: string | null;
@@ -62,8 +79,18 @@ export const engine = {
   setPitch: (semitones: number) => invoke<void>("set_pitch", { semitones }),
   setVolume: (volume: number) => invoke<void>("set_volume", { volume }),
   setLoop: (region: [number, number] | null) => invoke<void>("set_loop", { region }),
-  noteOn: (note: number, velocity: number) => invoke<void>("note_on", { note, velocity }),
-  noteOff: (note: number) => invoke<void>("note_off", { note }),
+  /** Returns when the note happened on the recording's timeline. */
+  noteOn: (note: number, velocity: number) => invoke<number>("note_on", { note, velocity }),
+  noteOff: (note: number) => invoke<number>("note_off", { note }),
+  waveform: (start: number, end: number, columns: number) =>
+    invoke<WaveDetail | null>("waveform", { start, end, columns }),
+  setGuide: (notes: TimedNote[] | null) => invoke<void>("set_guide", { notes }),
+  libraryLocation: () => invoke<string>("library_location"),
+  libraryList: () => invoke<unknown[]>("library_list"),
+  librarySave: (lick: unknown) => invoke<void>("library_save", { lick }),
+  libraryDelete: (id: string) => invoke<void>("library_delete", { id }),
+  exportMidi: (path: string, notes: TimedNote[], name: string, bpm?: number) =>
+    invoke<void>("export_midi", { path, notes, name, bpm }),
   allNotesOff: () => invoke<void>("all_notes_off"),
   setSynthVolume: (volume: number) => invoke<void>("set_synth_volume", { volume }),
   midiDevices: () => invoke<string[]>("midi_devices"),

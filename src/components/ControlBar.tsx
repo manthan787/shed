@@ -1,5 +1,5 @@
 import { formatTime } from "../lib/time";
-import { CycleIcon, FolderIcon, LinkIcon, PauseIcon, PlayIcon, ToStartIcon } from "./Icons";
+import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, ToStartIcon } from "./Icons";
 
 interface Props {
   hasTrack: boolean;
@@ -12,6 +12,10 @@ interface Props {
   loopEnabled: boolean;
   hasLoop: boolean;
   midiDevices: string[];
+  recording: boolean;
+  libraryOpen: boolean;
+  onToggleRecord: () => void;
+  onToggleLibrary: () => void;
   onOpen: () => void;
   onImport: () => void;
   onToStart: () => void;
@@ -49,6 +53,14 @@ export function ControlBar(p: Props) {
             {p.playing ? <PauseIcon /> : <PlayIcon />}
           </button>
           <button
+            className={`tbtn rec ${p.recording ? "on" : ""}`}
+            onClick={p.onToggleRecord}
+            disabled={!p.hasTrack}
+            title="Record what you play along (R)"
+          >
+            <RecordIcon />
+          </button>
+          <button
             className={`tbtn cycle ${p.loopEnabled ? "on" : ""}`}
             onClick={p.onToggleLoop}
             disabled={!p.hasLoop}
@@ -78,6 +90,9 @@ export function ControlBar(p: Props) {
           <span className="dot" />
           {midi ? p.midiDevices[0] : "No MIDI"}
         </span>
+        <button className={`tool ${p.libraryOpen ? "on" : ""}`} onClick={p.onToggleLibrary} title="Lick library (⌘B)">
+          <LibraryIcon /> Licks
+        </button>
         <button className="tool icon-only" onClick={p.onHelp} title="Keyboard shortcuts (?)">
           ?
         </button>

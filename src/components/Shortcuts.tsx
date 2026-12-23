@@ -4,6 +4,7 @@ const GROUPS: [string, [string, string][]][] = [
     ["Return", "Go to cycle start, or song start"],
     ["← →", "Back or forward 1 s (with ⇧, 5 s)"],
     ["↑ ↓", "Speed up or down 5%"],
+    ["R", "Record what you play along (each cycle pass is a take)"],
   ]],
   ["Cycle and sections", [
     ["C", "Turn cycle on or off"],
@@ -21,7 +22,12 @@ const GROUPS: [string, [string, string][]][] = [
   ]],
   ["View and files", [
     ["⌘ scroll or pinch", "Zoom"],
+    ["Drag up/down in ruler", "Zoom around that point"],
+    ["⌘= ⌘− ⌘0", "Zoom in, out, whole song"],
+    ["Z", "Zoom to the cycle or selected section"],
+    ["⌥ scroll", "Waveform height"],
     ["Scroll", "Move along the song"],
+    ["⌘B", "Show or hide the lick library"],
     ["⌘O", "Open a file"],
     ["⌘L", "Import from a link"],
   ]],

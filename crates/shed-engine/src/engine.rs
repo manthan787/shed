@@ -11,7 +11,8 @@ use crossbeam_channel::{bounded, Receiver, Sender};
 
 use crate::analysis::{Analyzer, KEYS};
 use crate::decode::{decode_file, resample_stereo, to_stereo};
-use crate::peaks::compute_peaks;
+use crate::peaks::{compute_peaks, compute_rms, wave_detail, WaveDetail};
+pub use crate::renderer::GuideNote;
 use crate::renderer::{
     Command, Renderer, Shared, Track, MAX_PITCH_SEMITONES, MAX_SPEED, MIN_SPEED,
 };
@@ -28,6 +29,8 @@ pub struct TrackInfo {
     pub source_channels: usize,
     /// Waveform peaks (0..=1), [`PEAKS_PER_SECOND`] per second.
     pub peaks: Vec<f32>,
+    /// RMS levels (0..=1) at the same resolution as `peaks`.
+    pub rms: Vec<f32>,
     pub peaks_per_second: u32,
 }
 
@@ -106,7 +109,9 @@ impl Engine {
         let decoded = decode_file(path)?;
         let stereo = to_stereo(&decoded.samples, decoded.channels);
         let samples = resample_stereo(&stereo, decoded.sample_rate, self.sample_rate)?;
-        let peaks = compute_peaks(&samples, (self.sample_rate / PEAKS_PER_SECOND) as usize);
+        let bucket = (self.sample_rate / PEAKS_PER_SECOND) as usize;
+        let peaks = compute_peaks(&samples, bucket);
+        let rms = compute_rms(&samples, bucket);
         let frames = samples.len() / 2;
 
         self.shared.playing.store(false, Ordering::Relaxed);
@@ -125,6 +130,7 @@ impl Engine {
             source_sample_rate: decoded.sample_rate,
             source_channels: decoded.channels,
             peaks,
+            rms,
             peaks_per_second: PEAKS_PER_SECOND,
         })
     }
@@ -147,6 +153,52 @@ impl Engine {
 
     pub fn is_playing(&self) -> bool {
         self.shared.playing.load(Ordering::Relaxed)
+    }
+
+    /// Where in the original recording the listener is *right now*, in
+    /// seconds: the last published position extrapolated by elapsed time and
+    /// speed, minus the device output latency, wrapped at the loop. Use it to
+    /// timestamp notes played along with the recording.
+    pub fn source_time(&self) -> f64 {
+        let sr = self.sample_rate as f64;
+        let pos = self.shared.position.load(Ordering::Relaxed) as f64 / sr;
+        if !self.is_playing() {
+            return pos;
+        }
+        let at = self.shared.position_at_ns.load(Ordering::Relaxed);
+        let latency = self.shared.output_latency_ns.load(Ordering::Relaxed);
+        let elapsed = self.shared.now_ns().saturating_sub(at) as f64 - latency as f64;
+        let speed = self.shared.speed.load() as f64;
+        let mut t = pos + elapsed / 1e9 * speed;
+        let end = self.shared.loop_end.load(Ordering::Relaxed) as f64 / sr;
+        if end > 0.0 && t > end {
+            let start = self.shared.loop_start.load(Ordering::Relaxed) as f64 / sr;
+            t = start + (t - end) % (end - start).max(1e-3);
+        }
+        t.max(0.0)
+    }
+
+    /// Device output latency in seconds, as reported by the audio driver.
+    pub fn output_latency(&self) -> f64 {
+        self.shared.output_latency_ns.load(Ordering::Relaxed) as f64 / 1e9
+    }
+
+    /// Waveform detail for `start..end` seconds across `columns` columns.
+    /// Returns `None` when nothing is loaded.
+    pub fn waveform(&self, start: f64, end: f64, columns: usize) -> Option<WaveDetail> {
+        let track = self.track.lock().unwrap().clone()?;
+        let sr = self.sample_rate as f64;
+        let a = (start.max(0.0) * sr) as usize;
+        let b = (end.max(start) * sr).ceil() as usize;
+        Some(wave_detail(&track.samples, a, b, columns.min(8192)))
+    }
+
+    /// Play `notes` through the synth in time with the recording (`None` stops).
+    pub fn set_guide(&self, notes: Option<Vec<GuideNote>>) -> Result<()> {
+        self.send(Command::SetGuide(notes.map(|mut n| {
+            n.sort_by_key(|g| g.start);
+            Arc::new(n)
+        })))
     }
 
     /// Current playhead in seconds of the original recording.
@@ -266,13 +318,13 @@ fn open_stream(
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let rate = config.sample_rate;
-    let renderer = Renderer::new(rate, shared, commands, garbage);
+    let renderer = Renderer::new(rate, shared.clone(), commands, garbage);
 
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, config, renderer),
-        SampleFormat::I16 => build::<i16>(&device, config, renderer),
-        SampleFormat::I32 => build::<i32>(&device, config, renderer),
-        SampleFormat::U16 => build::<u16>(&device, config, renderer),
+        SampleFormat::F32 => build::<f32>(&device, config, renderer, shared),
+        SampleFormat::I16 => build::<i16>(&device, config, renderer, shared),
+        SampleFormat::I32 => build::<i32>(&device, config, renderer, shared),
+        SampleFormat::U16 => build::<u16>(&device, config, renderer, shared),
         other => return Err(EngineError::UnsupportedFormat(format!("{other:?}"))),
     }?;
     stream
@@ -285,6 +337,7 @@ fn build<T>(
     device: &cpal::Device,
     config: StreamConfig,
     mut renderer: Renderer,
+    shared: Arc<Shared>,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample + FromSample<f32>,
@@ -296,7 +349,12 @@ where
     device
         .build_output_stream(
             config,
-            move |data: &mut [T], _| {
+            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+                let ts = info.timestamp();
+                let latency = ts.playback.duration_since(ts.callback);
+                shared
+                    .output_latency_ns
+                    .store(latency.as_nanos() as u64, Ordering::Relaxed);
                 let frames = data.len() / channels;
                 let mut offset = 0;
                 while offset < frames {

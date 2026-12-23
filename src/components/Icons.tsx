@@ -25,3 +25,9 @@ export const KeysIcon = () => (
 export const MidiIcon = () => (
   <svg {...base}><circle cx="8" cy="8" r="6" /><circle cx="5" cy="7" r=".6" fill="currentColor" /><circle cx="11" cy="7" r=".6" fill="currentColor" /><circle cx="6.2" cy="10" r=".6" fill="currentColor" /><circle cx="9.8" cy="10" r=".6" fill="currentColor" /><circle cx="8" cy="5" r=".6" fill="currentColor" /></svg>
 );
+export const RecordIcon = () => (
+  <svg {...base} stroke="none" fill="currentColor"><circle cx="8" cy="8" r="4.6" /></svg>
+);
+export const LibraryIcon = () => (
+  <svg {...base}><rect x="2" y="2.5" width="3" height="11" rx=".8" /><rect x="6.5" y="2.5" width="3" height="11" rx=".8" /><path d="m11 3.2 2.6-.7 2 10.4-2.6.7Z" transform="translate(-1.2 0)" /></svg>
+);

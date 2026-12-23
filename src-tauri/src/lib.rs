@@ -1,4 +1,5 @@
 mod import;
+mod library;
 mod midi;
 
 use std::path::PathBuf;
@@ -29,6 +30,7 @@ struct TrackDto {
     source_sample_rate: u32,
     source_channels: usize,
     peaks: Vec<f32>,
+    rms: Vec<f32>,
     peaks_per_second: u32,
 }
 
@@ -60,6 +62,7 @@ async fn load_track(state: State<'_, AppState>, path: String) -> Result<TrackDto
         source_sample_rate: info.source_sample_rate,
         source_channels: info.source_channels,
         peaks: info.peaks,
+        rms: info.rms,
         peaks_per_second: info.peaks_per_second,
     })
 }
@@ -104,16 +107,49 @@ fn set_loop(state: State<'_, AppState>, region: Option<(f64, f64)>) -> Result<()
     state.engine()?.set_loop(region).map_err(|e| e.to_string())
 }
 
+/// Play a note on the monitor synth. Returns when it happened on the
+/// recording's timeline, so the UI can record it.
 #[tauri::command]
-fn note_on(state: State<'_, AppState>, note: u8, velocity: u8) -> Result<(), String> {
-    state.engine()?.note_on(note, velocity);
-    Ok(())
+fn note_on(state: State<'_, AppState>, note: u8, velocity: u8) -> Result<f64, String> {
+    let engine = state.engine()?;
+    let time = engine.source_time();
+    engine.note_on(note, velocity);
+    Ok(time)
 }
 
 #[tauri::command]
-fn note_off(state: State<'_, AppState>, note: u8) -> Result<(), String> {
-    state.engine()?.note_off(note);
-    Ok(())
+fn note_off(state: State<'_, AppState>, note: u8) -> Result<f64, String> {
+    let engine = state.engine()?;
+    let time = engine.source_time();
+    engine.note_off(note);
+    Ok(time)
+}
+
+#[derive(serde::Deserialize)]
+struct GuideNoteDto {
+    start: f64,
+    end: f64,
+    pitch: u8,
+    velocity: u8,
+}
+
+/// Play notes (seconds on the recording's timeline) through the synth in
+/// time with playback, e.g. to check a transcription against the record.
+#[tauri::command]
+fn set_guide(state: State<'_, AppState>, notes: Option<Vec<GuideNoteDto>>) -> Result<(), String> {
+    let engine = state.engine()?;
+    let sr = engine.sample_rate() as f64;
+    let notes = notes.map(|ns| {
+        ns.into_iter()
+            .map(|n| shed_engine::engine::GuideNote {
+                start: (n.start.max(0.0) * sr) as usize,
+                end: (n.end.max(n.start) * sr) as usize,
+                note: n.pitch.min(127),
+                velocity: n.velocity.clamp(1, 127),
+            })
+            .collect()
+    });
+    engine.set_guide(notes).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -137,6 +173,41 @@ fn midi_devices(midi: State<'_, Midi>) -> Vec<String> {
 #[tauri::command]
 fn set_midi_monitor(midi: State<'_, Midi>, on: bool) {
     midi.monitor.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum WaveDto {
+    Columns {
+        min: Vec<f32>,
+        max: Vec<f32>,
+        rms: Vec<f32>,
+    },
+    Samples {
+        first: usize,
+        samples: Vec<f32>,
+        sample_rate: u32,
+    },
+}
+
+/// Full-resolution waveform for the visible window, for deep zoom.
+#[tauri::command]
+fn waveform(
+    state: State<'_, AppState>,
+    start: f64,
+    end: f64,
+    columns: usize,
+) -> Result<Option<WaveDto>, String> {
+    use shed_engine::peaks::WaveDetail;
+    let engine = state.engine()?;
+    Ok(engine.waveform(start, end, columns).map(|d| match d {
+        WaveDetail::Columns { min, max, rms } => WaveDto::Columns { min, max, rms },
+        WaveDetail::Samples { first, samples } => WaveDto::Samples {
+            first,
+            samples,
+            sample_rate: engine.sample_rate(),
+        },
+    }))
 }
 
 #[tauri::command]
@@ -192,7 +263,14 @@ pub fn run() {
             set_midi_monitor,
             import::import_status,
             import::resolve_link,
-            import::download_audio
+            import::download_audio,
+            set_guide,
+            waveform,
+            library::library_location,
+            library::library_list,
+            library::library_save,
+            library::library_delete,
+            library::export_midi
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shed");

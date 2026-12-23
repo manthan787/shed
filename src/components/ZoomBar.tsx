@@ -1,0 +1,36 @@
+interface Props {
+  span: number;
+  duration: number;
+  ampZoom: number;
+  canCycle: boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onFit: () => void;
+  onCycle: () => void;
+  onAmpZoom: (z: number) => void;
+}
+
+/** Human-readable visible span: "4:12", "8.3 s", "120 ms". */
+function spanLabel(s: number) {
+  if (s >= 60) return `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  if (s >= 1) return `${s.toFixed(1)} s`;
+  return `${Math.max(1, Math.round(s * 1000))} ms`;
+}
+
+export function ZoomBar(p: Props) {
+  return (
+    <div className="zoombar" role="toolbar" aria-label="Zoom">
+      <button onClick={p.onZoomOut} title="Zoom out (⌘−)" disabled={p.span >= p.duration * 0.999}>−</button>
+      <span className="zoom-span tnum" title="Visible length">{spanLabel(p.span)}</span>
+      <button onClick={p.onZoomIn} title="Zoom in (⌘=)">+</button>
+      <span className="zb-sep" />
+      <button onClick={p.onFit} title="Whole song (⌘0)">Fit</button>
+      <button onClick={p.onCycle} disabled={!p.canCycle} title="Zoom to cycle or selected section (Z)">Cycle</button>
+      <span className="zb-sep" />
+      <label className="amp" title="Waveform height (⌥ + scroll)">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M1 6h1.5M3.5 3v6M6 1v10M8.5 3.5v5M11 6H10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+        <input type="range" min={0} max={100} value={Math.round((Math.log(p.ampZoom) / Math.log(16)) * 100)} onChange={(e) => p.onAmpZoom(Math.pow(16, Number(e.target.value) / 100))} onDoubleClick={() => p.onAmpZoom(1)} />
+      </label>
+    </div>
+  );
+}

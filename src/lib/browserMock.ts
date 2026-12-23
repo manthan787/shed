@@ -35,6 +35,58 @@ function fakeKeys(t: number): number[] {
   return keys;
 }
 
+/** A synthetic "piano" signal: decaying notes every 0.4 s, so transients show when zoomed. */
+function fakeSample(t: number): number {
+  const beat = 0.4;
+  const k = Math.floor(t / beat);
+  const dt = t - k * beat;
+  const f = 110 * Math.pow(2, ((k * 5) % 24) / 12);
+  const env = Math.exp(-dt * 6) * (0.35 + 0.25 * Math.sin(k * 1.7) ** 2);
+  const prev = Math.exp(-(dt + beat) * 6) * 0.3;
+  return env * (Math.sin(2 * Math.PI * f * t) + 0.4 * Math.sin(4 * Math.PI * f * t)) + prev * Math.sin(2 * Math.PI * f * 0.75 * t);
+}
+
+function fakeWaveform(start: number, end: number, columns: number) {
+  const rate = 48000;
+  const frames = Math.round((end - start) * rate);
+  if (frames <= columns) {
+    const first = Math.max(0, Math.floor(start * rate) - 1);
+    const samples = Array.from({ length: frames + 2 }, (_, i) => fakeSample((first + i) / rate));
+    return { kind: "samples", first, samples, sampleRate: rate };
+  }
+  const min: number[] = [], max: number[] = [], rms: number[] = [];
+  const per = (end - start) / columns;
+  const probes = Math.min(96, Math.max(8, Math.round(per * rate)));
+  for (let c = 0; c < columns; c++) {
+    let lo = 1, hi = -1, sq = 0;
+    for (let j = 0; j < probes; j++) {
+      const v = fakeSample(start + c * per + (j / probes) * per);
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+      sq += v * v;
+    }
+    min.push(lo);
+    max.push(hi);
+    rms.push(Math.sqrt(sq / probes));
+  }
+  return { kind: "columns", min, max, rms };
+}
+
+function demoLicks() {
+  const n = (pitch: number, start: number, len: number) => ({ pitch, start, end: start + len, velocity: 92 });
+  const base = 61.35;
+  const notes = [62, 65, 69, 72, 71, 69, 67, 65, 64, 62].map((p, i) => n(p, base + i * 0.31 + (i % 2) * 0.06, 0.24));
+  const mk = (id: string, title: string, collection: string, tags: string[], region: { start: number; end: number }, ns: typeof notes) => ({
+    schema: 1, id, title, collection, tags, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-2" + id.length + "T10:00:00Z",
+    song: { path: DEMO_PATH, title: "Blue in Green (demo)", source: "file" }, region, notes: ns, recordedSpeed: 0.6,
+  });
+  return [
+    mk("lick-a", "Bill's descending line", "Bill Evans", ["descending", "Dm"], { start: 61.35, end: 64.9 }, notes),
+    mk("lick-b", "Chromatic approach", "Bill Evans", ["enclosure"], { start: 101.2, end: 103.6 }, notes.map((x) => ({ ...x, start: x.start + 39.85, end: x.end + 39.85 }))),
+    mk("lick-c", "Turnaround idea", "ii–V–I", ["turnaround"], { start: 150, end: 152.5 }, notes.map((x) => ({ ...x, start: x.start + 88.65, end: x.end + 88.65 }))),
+  ];
+}
+
 export function installBrowserMock() {
   mockWindows("main");
 
@@ -70,6 +122,7 @@ export function installBrowserMock() {
             sourceSampleRate: 44100,
             sourceChannels: 2,
             peaks: fakePeaks(state.duration, 100),
+            rms: fakePeaks(state.duration, 100).map((p) => p * 0.42),
             peaksPerSecond: 100,
           };
         }
@@ -90,6 +143,15 @@ export function installBrowserMock() {
           return;
         case "engine_status":
           return 48000;
+        case "waveform":
+          return fakeWaveform(Number(a.start), Number(a.end), Number(a.columns));
+        case "note_on":
+        case "note_off":
+          return state.position;
+        case "library_list":
+          return demoLicks();
+        case "library_location":
+          return "~/Music/Shed/Licks";
         case "midi_devices":
           return ["Digital Piano"];
         case "import_status":

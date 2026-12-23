@@ -2,6 +2,7 @@ import type { Track } from "../lib/engine";
 import type { TrackMeta } from "../lib/session";
 import type { Region } from "../lib/types";
 import { formatTime } from "../lib/time";
+import type { Lick, Take } from "../lib/licks";
 
 interface Props {
   track: Track;
@@ -18,6 +19,17 @@ interface Props {
   onVolume: (v: number) => void;
   onNudgeLoop: (edge: "start" | "end", delta: number) => void;
   onClearLoop: () => void;
+  takes: Take[];
+  selectedTake: string | null;
+  selectedLick: Lick | null;
+  recording: boolean;
+  guideOn: boolean;
+  onSelectTake: (id: string) => void;
+  onSaveTake: () => void;
+  onClearTakes: () => void;
+  onToggleGuide: () => void;
+  onExportLick: (l: Lick) => void;
+  onCloseLick: () => void;
 }
 
 const SPEEDS = [0.5, 0.6, 0.75, 0.9, 1];
@@ -97,9 +109,68 @@ export function Inspector(p: Props) {
         )}
       </Row>
 
+      <NotesSection {...p} />
+
       <Row label="Volume" value={`${Math.round(p.volume * 100)}%`}>
         <input type="range" min={0} max={150} value={Math.round(p.volume * 100)} onChange={(e) => p.onVolume(Number(e.target.value) / 100)} onDoubleClick={() => p.onVolume(1)} />
       </Row>
     </aside>
+  );
+}
+
+function NotesSection(p: Props) {
+  if (p.selectedLick) {
+    const l = p.selectedLick;
+    return (
+      <Row label="Lick" value={`${l.notes.length} notes`}>
+        <div className="lick-card">
+          <div className="lick-title">{l.title}</div>
+          {l.collection && <div className="insp-hint">{l.collection}</div>}
+        </div>
+        <div className="btn-row">
+          <button className={p.guideOn ? "on" : ""} onClick={p.onToggleGuide} title="Play the lick's notes with the record">
+            {p.guideOn ? "Notes on" : "Hear notes"}
+          </button>
+          <button onClick={() => p.onExportLick(l)}>Export MIDI</button>
+        </div>
+        <button className="link-btn" onClick={p.onCloseLick}>Back to takes</button>
+      </Row>
+    );
+  }
+  return (
+    <Row label="Takes" value={p.takes.length ? String(p.takes.length) : undefined}>
+      {p.takes.length === 0 ? (
+        <p className="insp-hint">
+          {p.recording
+            ? "Recording. Each pass of the cycle becomes a take."
+            : "Press R and play along. Each pass of the cycle becomes a take you can keep as a lick."}
+        </p>
+      ) : (
+        <>
+          <ul className="takes">
+            {p.takes.map((t) => (
+              <li key={t.id}>
+                <label className={t.id === p.selectedTake ? "on" : ""}>
+                  <input type="radio" name="take" checked={t.id === p.selectedTake} onChange={() => p.onSelectTake(t.id)} />
+                  <span>Take {t.index}</span>
+                  <span className="insp-hint">
+                    {t.notes.length} notes{t.speed !== 1 ? `, ${Math.round(t.speed * 100)}%` : ""}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="btn-row">
+            <button className="primary" onClick={p.onSaveTake} disabled={!p.selectedTake}>
+              Save as lick
+            </button>
+            <button className={p.guideOn ? "on" : ""} onClick={p.onToggleGuide} disabled={!p.selectedTake} title="Play the take's notes with the record">
+              {p.guideOn ? "Notes on" : "Hear notes"}
+            </button>
+          </div>
+          <button className="link-btn" onClick={p.onClearTakes}>Clear takes</button>
+        </>
+      )}
+    </Row>
   );
 }

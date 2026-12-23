@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 
-import { engine, type MidiEvent, type PlaybackEvent, type Track } from "./lib/engine";
+import { engine, type MidiEvent, type PlaybackEvent, type TimedNote, type Track } from "./lib/engine";
+import { isLick, notesIn, Recorder, relativeTo, spanOf, transposeNotes, type Lick, type Take } from "./lib/licks";
 import {
   loadMeta,
   loadSession,
@@ -15,9 +16,11 @@ import {
   saveSettings,
   type TrackMeta,
 } from "./lib/session";
-import { clamp } from "./lib/time";
+import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
-import { Arrangement, type LaneHit } from "./components/Arrangement";
+import { Arrangement, type LaneHit, type MidiClip } from "./components/Arrangement";
+import { LibraryPanel } from "./components/LibraryPanel";
+import { SaveLickDialog, type LickDetails } from "./components/SaveLickDialog";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { ControlBar } from "./components/ControlBar";
 import { ImportDialog, type ImportResult } from "./components/ImportDialog";
@@ -25,6 +28,7 @@ import { Inspector } from "./components/Inspector";
 import { KeyboardPanel } from "./components/KeyboardPanel";
 import { TYPING_KEYS } from "./components/Keyboard";
 import { Overview } from "./components/Overview";
+import { ZoomBar } from "./components/ZoomBar";
 import { Shortcuts } from "./components/Shortcuts";
 import { FolderIcon, LinkIcon } from "./components/Icons";
 
@@ -33,7 +37,15 @@ const NO_KEYS: number[] = new Array(88).fill(0);
 
 const basename = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]+$/, "");
 
-export default function App({ initialPath }: { initialPath?: string }) {
+/** Dev-only: initial UI state for browser previews (see main.tsx). */
+interface Preview {
+  library?: boolean;
+  /** "start-end" in seconds. */
+  view?: string;
+  lick?: string;
+}
+
+export default function App({ initialPath, preview }: { initialPath?: string; preview?: Preview }) {
   const [track, setTrack] = useState<Track | null>(null);
   const [meta, setMeta] = useState<TrackMeta | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -45,6 +57,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
   const [position, setPosition] = useState(0);
   const [heard, setHeard] = useState<number[]>(NO_KEYS);
   const [view, setView] = useState<View>({ start: 0, end: 1 });
+  const [ampZoom, setAmpZoom] = useState(1);
 
   const [speed, setSpeed] = useState(1);
   const [semitones, setSemitones] = useState(0);
@@ -65,6 +78,31 @@ export default function App({ initialPath }: { initialPath?: string }) {
   const [typing, setTyping] = useState(false);
   const [typingOctave, setTypingOctave] = useState(60);
 
+  // Recording, takes and the lick library.
+  const [recording, setRecording] = useState(false);
+  const recordingRef = useRef(false);
+  recordingRef.current = recording;
+  const [takes, setTakes] = useState<Take[]>([]);
+  const [selectedTake, setSelectedTake] = useState<string | null>(null);
+  const [liveTick, setLiveTick] = useState(0);
+  const [licks, setLicks] = useState<Lick[]>([]);
+  const [selectedLickId, setSelectedLickId] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryLocation, setLibraryLocation] = useState("");
+  const [guideOn, setGuideOn] = useState(false);
+  const [saving, setSaving] = useState<TimedNote[] | null>(null);
+  const semitonesRef = useRef(0);
+  const recorder = useRef<Recorder | null>(null);
+  if (!recorder.current) {
+    recorder.current = new Recorder((notes) => {
+      // Store notes in the recording's key, whatever transposition you heard.
+      const normalised = transposeNotes(notes, -semitonesRef.current);
+      const id = crypto.randomUUID();
+      setTakes((ts) => [...ts, { id, index: ts.length + 1, notes: normalised, speed: speedRef.current }]);
+      setSelectedTake(id);
+    });
+  }
+
   const duration = track?.duration ?? 0;
 
   // ---------- Playhead: engine events at ~30 Hz, interpolated per frame ----------
@@ -78,6 +116,11 @@ export default function App({ initialPath }: { initialPath?: string }) {
     const unlisten = listen<PlaybackEvent>("playback", ({ payload }) => {
       last.current = { pos: payload.position, at: performance.now(), playing: payload.playing };
       setPlaying(payload.playing);
+      // Stopping playback ends a recording.
+      if (!payload.playing && recordingRef.current) {
+        recorder.current!.finish();
+        setRecording(false);
+      }
       setHeard(payload.keys.length === 88 ? payload.keys : NO_KEYS);
     });
     let raf = 0;
@@ -100,8 +143,15 @@ export default function App({ initialPath }: { initialPath?: string }) {
   }, []);
 
   // ---------- Notes ----------
-  const pressNote = useCallback((note: number, velocity = 96, sound = true) => {
-    if (sound) engine.noteOn(note, velocity);
+  const pressNote = useCallback((note: number, velocity = 96, sound = true, time?: number) => {
+    const record = (t: number) => {
+      if (recordingRef.current) {
+        recorder.current!.noteOn(note, velocity, t);
+        setLiveTick((n) => n + 1);
+      }
+    };
+    if (sound) engine.noteOn(note, velocity).then(record);
+    else if (time !== undefined) record(time);
     setHeld((h) => new Set(h).add(note));
     setSustained((s) => {
       if (!s.has(note)) return s;
@@ -111,8 +161,15 @@ export default function App({ initialPath }: { initialPath?: string }) {
     });
   }, []);
 
-  const releaseNote = useCallback((note: number, sound = true) => {
-    if (sound) engine.noteOff(note);
+  const releaseNote = useCallback((note: number, sound = true, time?: number) => {
+    const record = (t: number) => {
+      if (recordingRef.current) {
+        recorder.current!.noteOff(note, t);
+        setLiveTick((n) => n + 1);
+      }
+    };
+    if (sound) engine.noteOff(note).then(record);
+    else if (time !== undefined) record(time);
     setHeld((h) => {
       const n = new Set(h);
       n.delete(note);
@@ -127,8 +184,8 @@ export default function App({ initialPath }: { initialPath?: string }) {
     // Hardware MIDI: the backend already sends notes to the synth when
     // "Play MIDI through Shed" is on, so only update the display here.
     const offMidi = listen<MidiEvent>("midi", ({ payload: e }) => {
-      if (e.kind === "noteOn") pressNote(e.note, e.velocity, false);
-      else if (e.kind === "noteOff") releaseNote(e.note, false);
+      if (e.kind === "noteOn") pressNote(e.note, e.velocity, false, e.time);
+      else if (e.kind === "noteOff") releaseNote(e.note, false, e.time);
       else if (e.kind === "sustain") {
         sustainOn.current = e.on;
         if (!e.on) setSustained(new Set());
@@ -162,6 +219,10 @@ export default function App({ initialPath }: { initialPath?: string }) {
       setView({ start: 0, end: t.duration });
       setMarkers(s.markers);
       setSelectedMarker(null);
+      setTakes([]);
+      setSelectedTake(null);
+      setAmpZoom(1);
+      setGuideOn(false);
       setLoop(s.loop);
       setLoopEnabled(s.loopEnabled && !!s.loop);
       setSpeed(s.speed);
@@ -303,6 +364,181 @@ export default function App({ initialPath }: { initialPath?: string }) {
     [loop, setLoopEdge, duration],
   );
 
+  // ---------- Recording, takes, licks ----------
+  semitonesRef.current = semitones;
+  useEffect(() => {
+    engine.libraryList().then((items) => setLicks(items.filter(isLick))).catch(() => {});
+    engine.libraryLocation().then(setLibraryLocation).catch(() => {});
+  }, []);
+
+  const selectedLick = licks.find((l) => l.id === selectedLickId) ?? null;
+  const take = takes.find((t) => t.id === selectedTake) ?? null;
+  const lickHere = selectedLick && selectedLick.song.path === track?.path ? selectedLick : null;
+
+  const toggleRecord = useCallback(() => {
+    if (!track) return;
+    if (recordingRef.current) {
+      recorder.current!.finish();
+      setRecording(false);
+      return;
+    }
+    recorder.current!.setLoopEnd(loopEnabled && loop ? loop.end : null);
+    setSelectedLickId(null);
+    setRecording(true);
+    if (!playing) engine.play();
+  }, [track, loop, loopEnabled, playing]);
+
+  useEffect(() => {
+    recorder.current!.setLoopEnd(loopEnabled && loop ? loop.end : null);
+  }, [loop, loopEnabled]);
+
+  // The notes shown on the MIDI track and played by "Hear notes".
+  const clip: MidiClip | null = recording
+    ? { kind: "live", label: "Recording", notes: transposeNotes(recorder.current!.snapshot(), -semitones) }
+    : lickHere
+      ? { kind: "lick", label: lickHere.title, notes: lickHere.notes, region: lickHere.region }
+      : take
+        ? { kind: "take", label: `Take ${take.index}`, notes: take.notes }
+        : null;
+  void liveTick;
+
+  useEffect(() => {
+    const notes = guideOn && !recording ? (lickHere?.notes ?? take?.notes ?? null) : null;
+    // Play the guide in the key you're hearing.
+    engine.setGuide(notes ? transposeNotes(notes, semitones) : null);
+  }, [guideOn, recording, lickHere, take, semitones]);
+
+  const lickBoxes = licks
+    .filter((l) => track && l.song.path === track.path && l.id !== lickHere?.id)
+    .map((l) => ({ id: l.id, title: l.title, region: l.region }));
+
+  const startSaveTake = useCallback(() => {
+    if (!take) return;
+    const region = loopEnabled && loop ? loop : spanOf(take.notes);
+    if (!region) return;
+    const notes = notesIn(take.notes, region);
+    if (notes.length) setSaving(notes);
+  }, [take, loop, loopEnabled]);
+
+  const saveLick = useCallback(
+    async (d: LickDetails) => {
+      if (!saving || !track) return;
+      const now = new Date().toISOString();
+      const region = spanOf(saving, 0.05)!;
+      const lick: Lick = {
+        schema: 1,
+        id: crypto.randomUUID(),
+        title: d.title,
+        collection: d.collection,
+        tags: d.tags,
+        createdAt: now,
+        updatedAt: now,
+        song: { path: track.path, title: meta?.title ?? track.name, artist: meta?.artist, source: meta?.source ?? "file", url: meta?.url },
+        region: loopEnabled && loop ? loop : region,
+        notes: saving,
+        recordedSpeed: take?.speed ?? speed,
+      };
+      try {
+        await engine.librarySave(lick);
+        setLicks((ls) => [...ls, lick]);
+        setSelectedLickId(lick.id);
+        setSaving(null);
+      } catch (e) {
+        setError(`Couldn’t save the lick: ${e}`);
+      }
+    },
+    [saving, track, meta, loop, loopEnabled, take, speed],
+  );
+
+  const exportLick = useCallback(async (l: Lick) => {
+    const path = await save({ defaultPath: `${l.title.replace(/[\\/:*?"<>|]/g, "-")}.mid`, filters: [{ name: "MIDI", extensions: ["mid"] }] });
+    if (!path) return;
+    try {
+      await engine.exportMidi(path, relativeTo(l.notes, l.region.start), l.title);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
+  const deleteLick = useCallback(async (l: Lick) => {
+    if (!(await ask(`Delete “${l.title}”? This removes its file from your library.`, { title: "Delete lick", kind: "warning", okLabel: "Delete" }))) return;
+    await engine.libraryDelete(l.id);
+    setLicks((ls) => ls.filter((x) => x.id !== l.id));
+    setSelectedLickId((s) => (s === l.id ? null : s));
+  }, []);
+
+  const pendingLick = useRef<Lick | null>(null);
+  const focusLick = useCallback((l: Lick) => {
+    setSelectedLickId(l.id);
+    setLoop(l.region);
+    setLoopEnabled(true);
+    const pad = Math.max(1, (l.region.end - l.region.start) * 0.4);
+    setView({ start: Math.max(0, l.region.start - pad), end: l.region.end + pad });
+  }, []);
+
+  const openLick = useCallback(
+    async (l: Lick) => {
+      if (track?.path === l.song.path) {
+        focusLick(l);
+        seek(l.region.start);
+        return;
+      }
+      pendingLick.current = l;
+      await loadPath(l.song.path);
+    },
+    [track, focusLick, seek, loadPath],
+  );
+
+  // After loading a lick's recording, focus the lick.
+  useEffect(() => {
+    const l = pendingLick.current;
+    if (l && track?.path === l.song.path) {
+      pendingLick.current = null;
+      focusLick(l);
+      engine.seek(l.region.start);
+    }
+  }, [track, focusLick]);
+
+  // Dev previews: open panels / set the view once a track is loaded.
+  const previewApplied = useRef(false);
+  useEffect(() => {
+    if (!preview || !track || previewApplied.current || licks.length === 0) return;
+    previewApplied.current = true;
+    if (preview.library) setLibraryOpen(true);
+    const l = licks.find((x) => x.id === preview.lick);
+    if (l) focusLick(l);
+    if (preview.view) {
+      const [a, b] = preview.view.split("-").map(Number);
+      if (b > a) setView({ start: a, end: b });
+    }
+  }, [preview, track, licks, focusLick]);
+
+  // ---------- Zoom ----------
+  const zoomBy = useCallback(
+    (factor: number) => {
+      if (!track) return;
+      const span = view.end - view.start;
+      const newSpan = clamp(span * factor, 0.004, duration);
+      // Keep the playhead in place if it's on screen, else zoom around the centre.
+      const p = last.current.pos;
+      const anchor = p >= view.start && p <= view.end ? p : view.start + span / 2;
+      const frac = (anchor - view.start) / span;
+      const start = clamp(anchor - frac * newSpan, 0, duration - newSpan);
+      setView({ start, end: start + newSpan });
+    },
+    [track, view, duration],
+  );
+  const zoomFit = useCallback(() => setView({ start: 0, end: duration }), [duration]);
+  const zoomToCycle = useCallback(() => {
+    const r = loop ?? (selectedMarker ? (() => {
+      const i = markers.findIndex((m) => m.id === selectedMarker);
+      return i >= 0 ? { start: markers[i].time, end: markers[i + 1]?.time ?? duration } : null;
+    })() : null);
+    if (!r) return;
+    const pad = (r.end - r.start) * 0.08;
+    setView({ start: Math.max(0, r.start - pad), end: Math.min(duration, r.end + pad) });
+  }, [loop, selectedMarker, markers, duration]);
+
   const openLaneMenu = useCallback(
     (x: number, y: number, hit: LaneHit) => {
       if (hit.kind === "lane") {
@@ -343,11 +579,15 @@ export default function App({ initialPath }: { initialPath?: string }) {
         if (key === "o") openFile();
         else if (key === "l") setDialog("import");
         else if (key === "k") setTyping((t) => !t);
+        else if (key === "b") setLibraryOpen((o) => !o);
+        else if (key === "=" || key === "+") zoomBy(0.5);
+        else if (key === "-") zoomBy(2);
+        else if (key === "0") zoomFit();
         else return;
         e.preventDefault();
         return;
       }
-      if (e.ctrlKey || dialog) return;
+      if (e.ctrlKey || dialog || saving) return;
 
       // Musical typing takes over the letter keys.
       if (typing) {
@@ -406,6 +646,15 @@ export default function App({ initialPath }: { initialPath?: string }) {
         case "L":
           toggleLoop();
           break;
+        case "z":
+        case "Z":
+          if (view.end - view.start < duration * 0.98 && !loop && !selectedMarker) zoomFit();
+          else zoomToCycle();
+          break;
+        case "r":
+        case "R":
+          toggleRecord();
+          break;
         case "m":
         case "M":
           addMarker();
@@ -453,7 +702,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [track, dialog, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
+  }, [track, dialog, saving, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
 
   // Leaving musical typing releases any notes still down.
   useEffect(() => {
@@ -482,6 +731,10 @@ export default function App({ initialPath }: { initialPath?: string }) {
         onTogglePlay={togglePlay}
         onToggleLoop={toggleLoop}
         onHelp={() => setDialog("help")}
+        recording={recording}
+        libraryOpen={libraryOpen}
+        onToggleRecord={toggleRecord}
+        onToggleLibrary={() => setLibraryOpen((o) => !o)}
       />
 
       {error && (
@@ -490,7 +743,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
         </div>
       )}
 
-      <div className="main">
+      <div className={`main ${libraryOpen && track ? "with-library" : ""}`}>
         {track ? (
           <>
             <Inspector
@@ -507,6 +760,23 @@ export default function App({ initialPath }: { initialPath?: string }) {
               onCents={setCents}
               onVolume={setVolume}
               onNudgeLoop={nudgeLoop}
+              takes={takes}
+              selectedTake={selectedTake}
+              selectedLick={lickHere}
+              recording={recording}
+              guideOn={guideOn}
+              onSelectTake={(id) => {
+                setSelectedTake(id);
+                setSelectedLickId(null);
+              }}
+              onSaveTake={startSaveTake}
+              onClearTakes={() => {
+                setTakes([]);
+                setSelectedTake(null);
+              }}
+              onToggleGuide={() => setGuideOn((g) => !g)}
+              onExportLick={exportLick}
+              onCloseLick={() => setSelectedLickId(null)}
               onClearLoop={() => {
                 setLoop(null);
                 setLoopEnabled(false);
@@ -516,6 +786,9 @@ export default function App({ initialPath }: { initialPath?: string }) {
               <Arrangement
                 name={meta?.title ?? track.name}
                 peaks={track.peaks}
+                rms={track.rms}
+                ampZoom={ampZoom}
+                onAmpZoom={setAmpZoom}
                 peaksPerSecond={track.peaksPerSecond}
                 duration={duration}
                 position={position}
@@ -536,9 +809,39 @@ export default function App({ initialPath }: { initialPath?: string }) {
                 onMarkerRename={(id, label) => updateMarker(id, { label })}
                 onEditMarker={setEditingMarker}
                 onContextMenu={openLaneMenu}
+                clip={clip}
+                lickBoxes={lickBoxes}
+                recording={recording}
+                onSelectLick={(id) => {
+                  const l = licks.find((x) => x.id === id);
+                  if (l) focusLick(l);
+                }}
+              />
+              <ZoomBar
+                span={view.end - view.start}
+                duration={duration}
+                ampZoom={ampZoom}
+                canCycle={!!loop || !!selectedMarker}
+                onZoomIn={() => zoomBy(0.5)}
+                onZoomOut={() => zoomBy(2)}
+                onFit={zoomFit}
+                onCycle={zoomToCycle}
+                onAmpZoom={setAmpZoom}
               />
               <Overview peaks={track.peaks} duration={duration} position={position} view={view} loop={loop} onViewChange={setView} />
             </div>
+            {libraryOpen && (
+              <LibraryPanel
+                licks={licks}
+                selected={selectedLickId}
+                location={libraryLocation}
+                currentSong={track.path}
+                onOpen={openLick}
+                onExport={exportLick}
+                onDelete={deleteLick}
+                onClose={() => setLibraryOpen(false)}
+              />
+            )}
           </>
         ) : (
           <EmptyState loading={loading} onOpen={openFile} onImport={() => setDialog("import")} onRecent={(p) => loadPath(p)} />
@@ -564,6 +867,15 @@ export default function App({ initialPath }: { initialPath?: string }) {
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
       {dialog === "help" && <Shortcuts onClose={() => setDialog(null)} />}
       {dialog === "import" && <ImportDialog onClose={() => setDialog(null)} onImported={onImported} />}
+      {saving && (
+        <SaveLickDialog
+          notes={saving}
+          defaultTitle={`${meta?.title ?? track?.name ?? "Lick"} at ${formatTime(saving[0]?.start ?? 0, false)}`}
+          collections={[...new Set(licks.map((l) => l.collection).filter(Boolean))]}
+          onSave={saveLick}
+          onCancel={() => setSaving(null)}
+        />
+      )}
     </div>
   );
 }
