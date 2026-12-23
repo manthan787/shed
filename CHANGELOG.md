@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Tempo and time signature**
+- Tap tempo (`T`): tap along at any playback speed; a missed or stray tap doesn't throw it off
+- Tempo detection for the whole song, a section or the cycle, with half and double time a click away
+- Tempo and time signature per section, shown in a tempo lane; bar numbers carry on across changes
+- Ruler in bars and beats, beat lines through the waveform, snapping to beats, "Make this beat a downbeat"
+- Metronome click (`K`) that follows the grid, sample-accurate at any speed
+
 ## v0.1.0 (first preview)
 
 The first downloadable build of Shed, a practice and transcription workbench for musicians.

@@ -1,5 +1,5 @@
 import { formatTime } from "../lib/time";
-import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, ToStartIcon } from "./Icons";
+import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, ToStartIcon } from "./Icons";
 
 interface Props {
   hasTrack: boolean;
@@ -21,6 +21,11 @@ interface Props {
   onToStart: () => void;
   onTogglePlay: () => void;
   onToggleLoop: () => void;
+  metronome: boolean;
+  hasGrid: boolean;
+  onToggleMetronome: () => void;
+  /** "12.3" when there's a beat grid at the playhead. */
+  barBeat: string | null;
   onHelp: () => void;
 }
 
@@ -68,11 +73,19 @@ export function ControlBar(p: Props) {
           >
             <CycleIcon />
           </button>
+          <button
+            className={`tbtn click ${p.metronome ? "on" : ""}`}
+            onClick={p.onToggleMetronome}
+            disabled={!p.hasTrack || !p.hasGrid}
+            title={p.hasGrid ? "Metronome click (K)" : "Set a tempo to use the click"}
+          >
+            <MetronomeIcon />
+          </button>
         </div>
         <div className="lcd">
           <div className="lcd-cell lcd-time">
             <span className="lcd-value">{formatTime(p.position)}</span>
-            <span className="lcd-label">of {formatTime(p.duration, false)}</span>
+            <span className="lcd-label">{p.barBeat ? `Bar ${p.barBeat}` : `of ${formatTime(p.duration, false)}`}</span>
           </div>
           <div className="lcd-cell">
             <span className="lcd-value">{Math.round(p.speed * 100)}%</span>

@@ -145,6 +145,16 @@ export function installBrowserMock() {
           return 48000;
         case "waveform":
           return fakeWaveform(Number(a.start), Number(a.end), Number(a.columns));
+        case "source_time":
+          return state.position;
+        case "detect_tempo": {
+          const start = Number(a.start);
+          const end = Number(a.end);
+          const p = 60 / 112;
+          const beats: number[] = [];
+          for (let t = 9.4 + Math.ceil((start - 9.4) / p) * p; t < end; t += p) beats.push(t);
+          return { bpm: 112.2, beats, confidence: 0.46 };
+        }
         case "note_on":
         case "note_off":
           return state.position;
@@ -183,7 +193,6 @@ export function installBrowserMock() {
   );
 }
 
-/** Seed a demo session so the preview shows markers and a loop. */
 /** Simulate a chord held on a MIDI keyboard (for screenshots of the demo). */
 export function holdDemoChord() {
   setTimeout(() => {
@@ -191,7 +200,8 @@ export function holdDemoChord() {
   }, 600);
 }
 
-export function seedDemo(): string {
+/** Seed a demo session so the preview shows markers, a loop and a tempo map. */
+export function seedDemo(opts: { grid?: boolean } = {}): string {
   const key = `shed:session:${DEMO_PATH}`;
   if (!localStorage.getItem(key)) {
     const m = (time: number, label: string) => ({ id: crypto.randomUUID(), time, label });
@@ -204,6 +214,14 @@ export function seedDemo(): string {
         speed: 0.6,
         semitones: 0,
         cents: -12,
+        // Rubato intro with no grid, the head in 4/4, a 3/4 section later.
+        grid:
+          opts.grid === false
+            ? []
+            : [
+                { id: "g1", start: 9.4, bpm: 112, beats: 4, unit: 4 },
+                { id: "g2", start: 141.2, bpm: 168, beats: 3, unit: 4 },
+              ],
       }),
     );
   }

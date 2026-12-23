@@ -3,11 +3,15 @@ import { markerColor, type Marker, type Region, type View } from "../lib/types";
 import { clamp, css, formatTime } from "../lib/time";
 import { engine, type TimedNote, type WaveDetail } from "../lib/engine";
 import { noteName } from "../lib/chords";
+import { beatsBetween, period, segmentEnd, sigLabel, tempoLabel, type Grid, type TempoSegment } from "../lib/grid";
 
 /** Heights of the stacked lanes, in CSS pixels. */
 export const MARKER_H = 26;
+export const TEMPO_H = 20;
 export const RULER_H = 30;
-const TOP = MARKER_H + RULER_H;
+/** Top of the ruler (below the marker and tempo lanes). */
+const RULER_Y = MARKER_H + TEMPO_H;
+const TOP = RULER_Y + RULER_H;
 const EDGE_PX = 6;
 const DRAG_PX = 3;
 const SNAP_PX = 8;
@@ -15,7 +19,11 @@ const MIN_VIEW_SECS = 0.004; // deep enough to see individual samples
 /** Below this many coarse peaks per pixel, fetch full-resolution detail. */
 const DETAIL_BELOW_PEAKS_PER_PX = 2;
 
-export type LaneHit = { kind: "marker"; marker: Marker } | { kind: "lane"; time: number };
+export type LaneHit =
+  | { kind: "marker"; marker: Marker }
+  | { kind: "lane"; time: number }
+  | { kind: "tempo"; time: number; segment: TempoSegment | null }
+  | { kind: "beat"; time: number };
 
 /** What the MIDI track shows: a take, a saved lick, or notes being recorded. */
 export interface MidiClip {
@@ -61,6 +69,11 @@ interface Props {
   onMarkerRename: (id: string, label: string) => void;
   onEditMarker: (id: string | null) => void;
   onContextMenu: (x: number, y: number, hit: LaneHit) => void;
+  grid: Grid;
+  selectedSegment: string | null;
+  onSelectSegment: (id: string | null) => void;
+  onEditSegment: (id: string) => void;
+  onSegmentMove: (id: string, start: number) => void;
 }
 
 type Drag =
@@ -69,7 +82,8 @@ type Drag =
   | { kind: "select"; anchor: number }
   | { kind: "edge"; edge: "start" | "end" }
   | { kind: "moveLoop"; offset: number; length: number }
-  | { kind: "marker"; id: string; offset: number; x: number; moved: boolean };
+  | { kind: "marker"; id: string; offset: number; x: number; moved: boolean }
+  | { kind: "segment"; id: string; offset: number; x: number; moved: boolean };
 
 /** Ruler label with enough precision for the tick spacing. */
 function rulerLabel(t: number, step: number) {
@@ -95,7 +109,9 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
  * cycle (loop) bar, and the recording drawn as a single region.
  */
 export function Arrangement(props: Props) {
-  const { name, peaks, peaksPerSecond, duration, position, view, loop, loopEnabled, markers } = props;
+  const { name, peaks, peaksPerSecond, duration, position, view, loop, loopEnabled, markers, grid } = props;
+  /** Tempo chips as drawn, for hit testing. */
+  const chips = useRef<{ id: string; x0: number; x1: number }[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const drag = useRef<Drag | null>(null);
@@ -191,25 +207,98 @@ export function Arrangement(props: Props) {
     ctx.fillRect(0, 0, w, TOP);
     ctx.fillStyle = c.line;
     ctx.fillRect(0, MARKER_H - 1, w, 1);
+    ctx.fillRect(0, RULER_Y - 1, w, 1);
     ctx.fillRect(0, TOP - 1, w, 1);
 
-    // Grid + ruler labels.
+    // Grid + ruler. With a beat grid: bars and beats. Elsewhere (no grid
+    // yet, or before the first tempo segment): clock time.
     const secsPerPx = span / w;
+    /** Grid lines to repeat faintly over the waveform: x and strength. */
+    const lines: { x: number; a: number }[] = [];
+    const gridStart = grid[0]?.start ?? Infinity;
     const step = tickStep(secsPerPx);
     const minor = step / 4;
     ctx.font = `500 10.5px ${font}`;
     ctx.textBaseline = "middle";
-    for (let t = Math.ceil(view.start / minor) * minor; t <= view.end; t += minor) {
+    for (let t = Math.ceil(view.start / minor) * minor; t <= Math.min(view.end, gridStart); t += minor) {
       const x = Math.round(tToX(t)) + 0.5;
       const major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
       ctx.fillStyle = c.grid;
       ctx.globalAlpha = major ? 1 : 0.45;
       ctx.fillRect(x - 0.5, TOP, 1, h - TOP);
+      if (major) lines.push({ x, a: 0.5 });
       ctx.globalAlpha = 1;
       ctx.fillStyle = c.dim;
       ctx.fillRect(x - 0.5, TOP - (major ? 8 : 4), 1, major ? 7 : 3);
-      if (major) ctx.fillText(rulerLabel(t, step), x + 4, MARKER_H + RULER_H - 9);
+      if (major && tToX(gridStart) - x > 50) ctx.fillText(rulerLabel(t, step), x + 4, RULER_Y + RULER_H - 9);
     }
+    if (grid.length) {
+      const beats = beatsBetween(grid, view.start, view.end + 1e-3, duration);
+      grid.forEach((seg, i) => {
+        const beatPx = period(seg) / secsPerPx;
+        const barPx = beatPx * seg.beats;
+        const every = [1, 2, 4, 8, 16, 32, 64].find((n) => barPx * n >= 34) ?? 128;
+        const segEnd = segmentEnd(grid, i, duration);
+        for (const b of beats) {
+          if (b.time < seg.start - 1e-6 || b.time >= segEnd - 1e-6) continue;
+          const x = Math.round(tToX(b.time)) + 0.5;
+          const isBar = b.beat === 1;
+          if (!isBar && beatPx < 6) continue;
+          if (isBar && barPx < 3 && (b.bar - 1) % every !== 0) continue;
+          ctx.fillStyle = c.grid;
+          ctx.globalAlpha = isBar ? ((b.bar - 1) % every === 0 ? 1 : 0.6) : 0.35;
+          ctx.fillRect(x - 0.5, TOP, 1, h - TOP);
+          lines.push({ x, a: ctx.globalAlpha });
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = c.dim;
+          const labelled = isBar && (b.bar - 1) % every === 0;
+          ctx.fillRect(x - 0.5, TOP - (labelled ? 9 : isBar ? 6 : 3), 1, labelled ? 8 : isBar ? 5 : 2);
+          if (labelled) {
+            ctx.fillStyle = c.text;
+            ctx.font = `600 10.5px ${font}`;
+            ctx.fillText(String(b.bar), x + 4, RULER_Y + RULER_H - 9);
+          } else if (!isBar && beatPx >= 44) {
+            ctx.fillStyle = c.dim;
+            ctx.font = `500 9.5px ${font}`;
+            ctx.fillText(`${b.bar}.${b.beat}`, x + 3, RULER_Y + RULER_H - 9);
+          }
+        }
+      });
+      ctx.font = `500 10.5px ${font}`;
+    }
+
+    // Tempo lane: a chip at each tempo or metre change.
+    chips.current = [];
+    if (grid.length === 0) {
+      ctx.fillStyle = c.dim;
+      ctx.globalAlpha = 0.7;
+      ctx.font = `500 10.5px ${font}`;
+      ctx.fillText("Tempo: press T and tap along, or Detect in the inspector", 8, MARKER_H + TEMPO_H / 2);
+      ctx.globalAlpha = 1;
+    }
+    grid.forEach((seg, i) => {
+      const x0 = tToX(seg.start);
+      const x1 = tToX(segmentEnd(grid, i, duration));
+      if (x1 < 0 || x0 > w) return;
+      const selected = seg.id === props.selectedSegment;
+      ctx.fillStyle = selected ? c.text : c.dim;
+      ctx.fillRect(Math.round(x0), MARKER_H + 2, 1.5, TEMPO_H - 4);
+      ctx.font = `600 10.5px ${font}`;
+      const label = `${tempoLabel(seg)}   ${sigLabel(seg)}`;
+      const tw = ctx.measureText(label).width;
+      const cx = Math.max(x0, 0) + 1.5;
+      const cw = Math.min(tw + 14, Math.max(0, x1 - cx - 2));
+      if (cw < 18) return;
+      roundRect(ctx, cx, MARKER_H + 3, cw, TEMPO_H - 6, 3);
+      ctx.fillStyle = selected ? "rgba(236,237,240,0.22)" : "rgba(236,237,240,0.09)";
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = selected ? c.text : "#c9cbd1";
+      ctx.fillText(label, cx + 7, MARKER_H + TEMPO_H / 2 + 0.5);
+      ctx.restore();
+      chips.current.push({ id: seg.id, x0: cx - 3, x1: cx + cw });
+    });
 
     // Region: the recording as one clip.
     const rx0 = tToX(0);
@@ -298,6 +387,11 @@ export function Arrangement(props: Props) {
         const ry1 = yOf(Math.max(lo, -r));
         if (ry1 > ry0) ctx.fillRect(x, ry0, Math.max(1, colW - (colW > 3 ? 0.5 : 0)), ry1 - ry0);
       }
+    }
+    // Bars and beats over the waveform, so transients can be lined up.
+    for (const l of lines) {
+      ctx.fillStyle = `rgba(255,255,255,${(l.a * 0.13).toFixed(3)})`;
+      ctx.fillRect(l.x - 0.5, top, 1, rh - head);
     }
     ctx.restore();
 
@@ -389,7 +483,7 @@ export function Arrangement(props: Props) {
       const x1 = tToX(loop.end);
       const color = loopEnabled ? c.cycle : c.cycleOff;
       // Cycle bar sits in the top half of the ruler; time labels stay readable below.
-      roundRect(ctx, x0, MARKER_H + 2, x1 - x0, 11, 3);
+      roundRect(ctx, x0, RULER_Y + 2, x1 - x0, 11, 3);
       ctx.globalAlpha = loopEnabled ? 0.9 : 0.6;
       ctx.fillStyle = color;
       ctx.fill();
@@ -402,7 +496,7 @@ export function Arrangement(props: Props) {
       if (x1 - x0 > 60) {
         ctx.fillStyle = "rgba(0,0,0,0.72)";
         ctx.font = `600 10px ${font}`;
-        ctx.fillText(`${(loop.end - loop.start).toFixed(2)} s`, x0 + 6, MARKER_H + 8);
+        ctx.fillText(`${(loop.end - loop.start).toFixed(2)} s`, x0 + 6, RULER_Y + 8);
       }
     }
 
@@ -438,15 +532,15 @@ export function Arrangement(props: Props) {
     if (playX >= -6 && playX <= w + 6) {
       const x = Math.round(playX);
       ctx.fillStyle = props.recording ? c.rec : c.playhead;
-      ctx.fillRect(x - 0.5, MARKER_H, 1.5, h - MARKER_H);
+      ctx.fillRect(x - 0.5, RULER_Y, 1.5, h - RULER_Y);
       ctx.beginPath();
-      ctx.moveTo(x - 5.5, MARKER_H);
-      ctx.lineTo(x + 6, MARKER_H);
-      ctx.lineTo(x + 0.25, MARKER_H + 7);
+      ctx.moveTo(x - 5.5, RULER_Y);
+      ctx.lineTo(x + 6, RULER_Y);
+      ctx.lineTo(x + 0.25, RULER_Y + 7);
       ctx.closePath();
       ctx.fill();
     }
-  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clip, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd]);
+  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clip, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment]);
 
   // ---------- Zoom / pan ----------
   useEffect(() => {
@@ -488,10 +582,14 @@ export function Arrangement(props: Props) {
     if (x > x0 && x < x1) return "body";
     return null;
   };
-  /** Snap to section starts and the playhead when close. */
-  const snap = (t: number, bypass: boolean) => {
+  /** Snap to beats (or bars, zoomed out), sections and the playhead. */
+  const snap = (t: number, bypass: boolean, exceptSegment?: string) => {
     if (bypass) return t;
-    const targets = [...markers.map((m) => m.time), position, 0, duration];
+    const g = exceptSegment ? grid.filter((x) => x.id !== exceptSegment) : grid;
+    const near = beatsBetween(g, xToT(tToX(t) - SNAP_PX * 2), xToT(tToX(t) + SNAP_PX * 2), duration);
+    const fine = g.length > 0 && period(g[0]) / (span / Math.max(1, size.w)) >= 10;
+    const beatTargets = near.filter((b) => fine || b.beat === 1).map((b) => b.time);
+    const targets = [...markers.map((m) => m.time), ...beatTargets, position, 0, duration];
     let best = t;
     let bestPx = SNAP_PX;
     for (const s of targets) {
@@ -502,6 +600,13 @@ export function Arrangement(props: Props) {
       }
     }
     return best;
+  };
+
+  const chipAt = (x: number) => chips.current.find((c) => x >= c.x0 && x <= c.x1) ?? null;
+  const segmentAtTime = (t: number) => {
+    let found: TempoSegment | null = null;
+    for (const g of grid) if (g.start <= t) found = g;
+    return found;
   };
 
   const local = (e: React.PointerEvent | React.MouseEvent) => {
@@ -521,6 +626,14 @@ export function Arrangement(props: Props) {
       return;
     }
     props.onMarkerSelect(null);
+    if (y < RULER_Y) {
+      const chip = chipAt(x);
+      props.onSelectSegment(chip?.id ?? null);
+      const seg = chip && grid.find((g) => g.id === chip.id);
+      if (seg) drag.current = { kind: "segment", id: seg.id, offset: t - seg.start, x, moved: false };
+      return;
+    }
+    props.onSelectSegment(null);
     if (y < TOP) {
       const part = loopPart(x);
       if (part === "start" || part === "end") drag.current = { kind: "edge", edge: part };
@@ -546,6 +659,7 @@ export function Arrangement(props: Props) {
     const d = drag.current;
     if (!d) {
       if (y < MARKER_H) setCursor(markerAt(x) ? "grab" : "default");
+      else if (y < RULER_Y) setCursor(chipAt(x) ? "grab" : "default");
       else if (y < TOP) {
         const part = loopPart(x);
         setCursor(part === "start" || part === "end" ? "ew-resize" : part === "body" ? "grab" : "text");
@@ -589,6 +703,14 @@ export function Arrangement(props: Props) {
       const lo = (markers[i - 1]?.time ?? 0) + 0.01;
       const hi = (markers[i + 1]?.time ?? duration) - 0.01;
       props.onMarkerMove(cur.id, clamp(snap(t - cur.offset, free), lo, hi));
+    } else if (cur.kind === "segment") {
+      if (!cur.moved && Math.abs(x - cur.x) <= DRAG_PX) return;
+      cur.moved = true;
+      setCursor("grabbing");
+      const i = grid.findIndex((g) => g.id === cur.id);
+      const lo = i > 0 ? grid[i - 1].start + 0.05 : -Infinity;
+      const hi = (grid[i + 1]?.start ?? duration) - 0.05;
+      props.onSegmentMove(cur.id, clamp(snap(t - cur.offset, free, cur.id), lo, hi));
     }
   };
 
@@ -607,13 +729,27 @@ export function Arrangement(props: Props) {
     if (y < MARKER_H) {
       const m = markerAt(x);
       if (m) props.onEditMarker(m.id);
+    } else if (y < RULER_Y) {
+      const chip = chipAt(x);
+      if (chip) props.onEditSegment(chip.id);
     }
   };
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     const { x, y } = local(e);
-    if (y >= MARKER_H) return;
+    const t = xToT(x);
+    if (y >= MARKER_H && y < RULER_Y) {
+      const chip = chipAt(x);
+      const seg = chip ? grid.find((g) => g.id === chip.id) ?? null : null;
+      if (seg) props.onSelectSegment(seg.id);
+      props.onContextMenu(e.clientX, e.clientY, { kind: "tempo", time: t, segment: seg });
+      return;
+    }
+    if (y >= RULER_Y) {
+      if (segmentAtTime(t)) props.onContextMenu(e.clientX, e.clientY, { kind: "beat", time: t });
+      return;
+    }
     const m = markerAt(x);
     if (m) props.onMarkerSelect(m.id);
     props.onContextMenu(e.clientX, e.clientY, m ? { kind: "marker", marker: m } : { kind: "lane", time: xToT(x) });

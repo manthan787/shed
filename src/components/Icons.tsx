@@ -31,3 +31,6 @@ export const RecordIcon = () => (
 export const LibraryIcon = () => (
   <svg {...base}><rect x="2" y="2.5" width="3" height="11" rx=".8" /><rect x="6.5" y="2.5" width="3" height="11" rx=".8" /><path d="m11 3.2 2.6-.7 2 10.4-2.6.7Z" transform="translate(-1.2 0)" /></svg>
 );
+export const MetronomeIcon = () => (
+  <svg {...base}><path d="M5.6 2.5h4.8l2.4 11H3.2Z" /><path d="M3.6 11.5h8.8" /><path d="m8 10 4.5-6.5" /></svg>
+);

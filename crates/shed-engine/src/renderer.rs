@@ -13,6 +13,7 @@ use crossbeam_channel::{Receiver, Sender};
 use signalsmith_stretch::Stretch;
 
 use crate::atomic::AtomicF32;
+use crate::click::{clicks_in, Click, ClickSynth};
 use crate::synth::Synth;
 
 pub const MIN_SPEED: f32 = 0.1;
@@ -64,6 +65,8 @@ pub enum Command {
     /// Notes to play through the synth in time with the recording (e.g. a
     /// transcription), or `None` to stop.
     SetGuide(Option<Arc<Vec<GuideNote>>>),
+    /// Metronome clicks on the recording's timeline, or `None` for none.
+    SetClicks(Option<Arc<Vec<Click>>>),
 }
 
 /// A note on the recording's timeline, in frames. Sorted by `start`.
@@ -84,6 +87,8 @@ pub struct Shared {
     pub volume: AtomicF32,
     /// Gain of the built-in synth used to monitor played notes.
     pub synth_volume: AtomicF32,
+    /// Gain of the metronome click (0 mutes it).
+    pub click_volume: AtomicF32,
     /// The frame leaving the renderer (stretcher latency compensated).
     pub position: AtomicU64,
     /// When `position` was last published, in ns since `epoch`.
@@ -110,6 +115,7 @@ impl Default for Shared {
             pitch_semitones: AtomicF32::new(0.0),
             volume: AtomicF32::new(1.0),
             synth_volume: AtomicF32::new(0.8),
+            click_volume: AtomicF32::new(0.7),
             position: AtomicU64::new(0),
             position_at_ns: AtomicU64::new(0),
             output_latency_ns: AtomicU64::new(0),
@@ -146,6 +152,8 @@ pub struct Renderer {
     guide_on: [bool; 128],
     /// Heard position at the end of the previous block, for guide scheduling.
     last_heard: usize,
+    clicks: Option<Arc<Vec<Click>>>,
+    click: ClickSynth,
 }
 
 impl Renderer {
@@ -174,6 +182,8 @@ impl Renderer {
             guide: None,
             guide_on: [false; 128],
             last_heard: 0,
+            clicks: None,
+            click: ClickSynth::new(sample_rate),
         }
     }
 
@@ -193,6 +203,7 @@ impl Renderer {
         };
         if !self.shared.playing.load(Ordering::Relaxed) {
             self.guide_all_off();
+            self.click.stop();
             out.fill(0.0);
             return;
         }
@@ -228,6 +239,8 @@ impl Renderer {
         }
 
         let heard = self.heard_position(speed);
+        self.schedule_clicks(self.last_heard, heard, frames, speed);
+        self.click.mix_into(out, self.shared.click_volume.load());
         self.schedule_guide(heard);
         if self.loop_region.is_none() && heard >= track.frames() {
             // Reached the end: stop and park the playhead there.
@@ -242,6 +255,32 @@ impl Renderer {
         self.shared
             .position_at_ns
             .store(self.shared.now_ns(), Ordering::Relaxed);
+    }
+
+    /// Trigger clicks whose beat falls in the span of the recording this
+    /// block covers, at their exact sample within the block.
+    fn schedule_clicks(&mut self, from: usize, heard: usize, block: usize, speed: f32) {
+        let Some(clicks) = self.clicks.clone() else {
+            return;
+        };
+        if self.shared.click_volume.load() <= 0.0 {
+            return;
+        }
+        if heard >= from {
+            for (off, accent) in clicks_in(&clicks, from, heard, block) {
+                self.click.trigger(off, accent);
+            }
+        } else if let Some((start, end)) = self.loop_region {
+            // Wrapped at the loop end: the tail of the pass, then the head.
+            let tail = ((end.saturating_sub(from)) as f64 / speed as f64) as usize;
+            let tail = tail.min(block);
+            for (off, accent) in clicks_in(&clicks, from, end, tail.max(1)) {
+                self.click.trigger(off, accent);
+            }
+            for (off, accent) in clicks_in(&clicks, start, heard, block - tail) {
+                self.click.trigger(tail + off, accent);
+            }
+        }
     }
 
     /// Start and stop guide notes that fall between the previous and the
@@ -317,6 +356,10 @@ impl Renderer {
                     let (s, e) = self.loop_region.unwrap_or((0, 0));
                     self.shared.loop_start.store(s as u64, Ordering::Relaxed);
                     self.shared.loop_end.store(e as u64, Ordering::Relaxed);
+                }
+                Command::SetClicks(clicks) => {
+                    self.click.stop();
+                    self.clicks = clicks;
                 }
                 Command::SetGuide(guide) => {
                     self.guide_all_off();
@@ -516,6 +559,23 @@ mod tests {
         assert!(r.guide_on[72], "should be sounding around 0.5-0.8s");
         render_secs(&mut r, 0.6);
         assert!(!r.guide_on[72], "should have ended");
+    }
+
+    #[test]
+    fn clicks_follow_the_recording_at_half_speed() {
+        let (mut r, shared, tx) = setup(3.0);
+        let clicks = vec![Click {
+            frame: RATE as usize,
+            accent: true,
+        }];
+        tx.send(Command::SetClicks(Some(Arc::new(clicks)))).unwrap();
+        shared.speed.store(0.5);
+        shared.playing.store(true, Ordering::Relaxed);
+        // At half speed the click at 1.0 s of the recording comes ~2 s in.
+        render_secs(&mut r, 1.5);
+        assert_eq!(r.click.active(), 0, "too early");
+        render_secs(&mut r, 0.7);
+        assert_eq!(r.click.active(), 1, "should be clicking");
     }
 
     #[test]

@@ -84,6 +84,11 @@ export const engine = {
   noteOff: (note: number) => invoke<number>("note_off", { note }),
   waveform: (start: number, end: number, columns: number) =>
     invoke<WaveDetail | null>("waveform", { start, end, columns }),
+  sourceTime: () => invoke<number>("source_time"),
+  detectTempo: (start: number, end: number) =>
+    invoke<{ bpm: number; beats: number[]; confidence: number } | null>("detect_tempo", { start, end }),
+  setClicks: (clicks: { time: number; accent: boolean }[] | null) => invoke<void>("set_clicks", { clicks }),
+  setClickVolume: (volume: number) => invoke<void>("set_click_volume", { volume }),
   setGuide: (notes: TimedNote[] | null) => invoke<void>("set_guide", { notes }),
   libraryLocation: () => invoke<string>("library_location"),
   libraryList: () => invoke<unknown[]>("library_list"),

@@ -1,0 +1,241 @@
+/**
+ * The beat grid: tempo and time signature in segments.
+ *
+ * Each segment starts on a downbeat and runs until the next one, so a song
+ * can change tempo or metre between sections (a 3/4 bridge, a double-time
+ * shout chorus). Bar numbers continue across segments. Before the first
+ * segment there is no grid (a rubato intro, a pickup).
+ *
+ * `bpm` counts the beat unit as written: in 6/8, eighths per minute.
+ */
+
+export interface TempoSegment {
+  id: string;
+  /** Downbeat of the segment's first bar, in seconds of the recording. */
+  start: number;
+  bpm: number;
+  /** Beats per bar (the time signature's top number). */
+  beats: number;
+  /** Beat unit (the bottom number): 4 or 8, sometimes 2. */
+  unit: number;
+}
+
+export type Grid = TempoSegment[];
+
+export interface Beat {
+  time: number;
+  /** Bar number, from 1. */
+  bar: number;
+  /** Beat in the bar, from 1. */
+  beat: number;
+}
+
+const EPS = 1e-6;
+export const DEFAULT_SIG = { beats: 4, unit: 4 };
+
+export const period = (s: TempoSegment) => 60 / s.bpm;
+const newId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const sorted = (g: Grid) => [...g].sort((a, b) => a.start - b.start);
+
+export const segmentEnd = (g: Grid, i: number, duration: number) => g[i + 1]?.start ?? duration;
+
+/** Index of the segment containing time `t`, or -1 before the first one. */
+export function segmentIndexAt(g: Grid, t: number): number {
+  let idx = -1;
+  for (let i = 0; i < g.length; i++) if (g[i].start <= t + EPS) idx = i;
+  return idx;
+}
+
+/** Bar number at the start of each segment. A partial last bar counts. */
+function firstBars(g: Grid, duration: number): number[] {
+  const out: number[] = [];
+  let bar = 1;
+  g.forEach((s, i) => {
+    out.push(bar);
+    const beats = (segmentEnd(g, i, duration) - s.start) / period(s);
+    bar += Math.max(1, Math.ceil(beats / s.beats - EPS));
+  });
+  return out;
+}
+
+/** Every beat in `[from, to)`. */
+export function beatsBetween(g: Grid, from: number, to: number, duration: number): Beat[] {
+  const out: Beat[] = [];
+  const bars = firstBars(g, duration);
+  g.forEach((s, i) => {
+    const end = Math.min(segmentEnd(g, i, duration), to);
+    const p = period(s);
+    let k = Math.max(0, Math.ceil((from - s.start) / p - EPS));
+    for (let t = s.start + k * p; t < end - EPS; k++, t = s.start + k * p) {
+      out.push({ time: t, bar: bars[i] + Math.floor(k / s.beats), beat: (k % s.beats) + 1 });
+    }
+  });
+  return out;
+}
+
+/** Bar and beat at time `t` (with the fraction through the beat), or null before the grid. */
+export function positionAt(g: Grid, t: number, duration: number): { bar: number; beat: number; frac: number } | null {
+  const i = segmentIndexAt(g, t);
+  if (i < 0) return null;
+  const s = g[i];
+  const k = (t - s.start) / period(s);
+  const whole = Math.floor(k + EPS);
+  return {
+    bar: firstBars(g, duration)[i] + Math.floor(whole / s.beats),
+    beat: (whole % s.beats) + 1,
+    frac: Math.max(0, k - whole),
+  };
+}
+
+/** The nearest beat to `t`, if `t` is inside the grid. */
+export function nearestBeat(g: Grid, t: number, duration: number): Beat | null {
+  const i = segmentIndexAt(g, t);
+  if (i < 0) return null;
+  const p = period(g[i]);
+  const near = beatsBetween(g, t - p, t + p, duration);
+  return near.reduce<Beat | null>((best, b) => (!best || Math.abs(b.time - t) < Math.abs(best.time - t) ? b : best), null);
+}
+
+/** Least-squares fit of `times[i] ≈ phase + i * period`. */
+export function fitLine(times: number[]): { period: number; phase: number } {
+  const n = times.length;
+  const mi = (n - 1) / 2;
+  const mt = times.reduce((a, b) => a + b, 0) / n;
+  let num = 0;
+  let den = 0;
+  times.forEach((t, i) => {
+    num += (i - mi) * (t - mt);
+    den += (i - mi) ** 2;
+  });
+  const p = den > 0 ? num / den : 0;
+  return { period: p, phase: mt - p * mi };
+}
+
+/**
+ * Beat period and the time of the first beat from tapped times. Tolerates
+ * a missed tap (gaps are counted as whole beats) and a stray one (dropped).
+ * Returns null with fewer than four usable taps.
+ */
+export function fitTaps(taps: number[]): { period: number; first: number } | null {
+  if (taps.length < 4) return null;
+  const gaps = taps.slice(1).map((t, i) => t - taps[i]).sort((a, b) => a - b);
+  const median = gaps[Math.floor(gaps.length / 2)];
+  if (!(median > 0.12)) return null; // faster than 500 BPM: not beats
+  // Index each tap by whole beats from the first.
+  let pts = taps.map((t) => ({ i: Math.round((t - taps[0]) / median), t }));
+  for (let pass = 0; pass < 2; pass++) {
+    const fit = fitIndexed(pts);
+    const kept = pts.filter((q) => Math.abs(q.t - (fit.phase + q.i * fit.period)) < fit.period * 0.2);
+    if (kept.length < 4) break;
+    pts = kept;
+  }
+  const fit = fitIndexed(pts);
+  if (!(fit.period > 0)) return null;
+  return { period: fit.period, first: fit.phase + pts[0].i * fit.period };
+}
+
+function fitIndexed(pts: { i: number; t: number }[]) {
+  const n = pts.length;
+  const mi = pts.reduce((a, q) => a + q.i, 0) / n;
+  const mt = pts.reduce((a, q) => a + q.t, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (const q of pts) {
+    num += (q.i - mi) * (q.t - mt);
+    den += (q.i - mi) ** 2;
+  }
+  const p = den > 0 ? num / den : 0;
+  return { period: p, phase: mt - p * mi };
+}
+
+/**
+ * Set the tempo from a beat at `beat` seconds and a beat `periodSecs`, as
+ * found by tapping or detection. Updates the segment containing that beat,
+ * keeping which beat of the bar it was, or starts a grid with that beat as
+ * a downbeat.
+ */
+export function retime(g: Grid, beat: number, periodSecs: number, duration: number): Grid {
+  const bpm = Math.round((60 / periodSecs) * 100) / 100;
+  const i = segmentIndexAt(g, beat);
+  if (i < 0) {
+    const sig = g[0] ? { beats: g[0].beats, unit: g[0].unit } : DEFAULT_SIG;
+    return sorted([...g, { id: newId(), start: beat, bpm, ...sig }]);
+  }
+  const s = g[i];
+  const old = positionAt(g, beat, duration)!;
+  // Which beat of the bar (0-based) the anchor was, rounding to the nearest.
+  const inBar = (old.beat - 1 + (old.frac > 0.5 ? 1 : 0)) % s.beats;
+  const p = 60 / bpm;
+  const n0 = Math.round((beat - s.start) / p);
+  // n beats back from the anchor is a downbeat when n ≡ inBar (mod beats).
+  const up = n0 + ((((inBar - n0) % s.beats) + s.beats) % s.beats);
+  const candidates = [up, up - s.beats].filter((n) => n >= 0);
+  const n = candidates.reduce((a, b) => (Math.abs(beat - b * p - s.start) < Math.abs(beat - a * p - s.start) ? b : a));
+  let start = beat - n * p;
+  const lo = i > 0 ? g[i - 1].start + p : -Infinity;
+  const hi = segmentEnd(g, i, duration) - p;
+  while (start < lo) start += s.beats * p;
+  if (start > hi) start = s.start;
+  return g.map((x, j) => (j === i ? { ...x, bpm, start } : x));
+}
+
+/** Snap `t` to the nearest beat if one is within `tolerance` beats. */
+export function snapToBeat(g: Grid, t: number, duration: number, tolerance = 0.3): number {
+  const b = nearestBeat(g, t, duration);
+  const i = segmentIndexAt(g, t);
+  if (!b || i < 0) return t;
+  return Math.abs(b.time - t) <= tolerance * period(g[i]) ? b.time : t;
+}
+
+/** Start a new segment at `t`, carrying on the tempo in effect there. */
+export function splitAt(g: Grid, t: number, duration: number): { grid: Grid; id: string } {
+  const existing = g.find((s) => Math.abs(s.start - t) < 0.02);
+  if (existing) return { grid: g, id: existing.id };
+  const at = snapToBeat(g, t, duration);
+  const i = segmentIndexAt(g, at);
+  const base = i >= 0 ? g[i] : g[0];
+  const seg: TempoSegment = {
+    id: newId(),
+    start: at,
+    bpm: base?.bpm ?? 120,
+    beats: base?.beats ?? DEFAULT_SIG.beats,
+    unit: base?.unit ?? DEFAULT_SIG.unit,
+  };
+  return { grid: sorted([...g, seg]), id: seg.id };
+}
+
+/**
+ * Give a section its own tempo: a change at its start, and the tempo before
+ * it restored at its end. Returns the section's segment id.
+ */
+export function splitSection(g: Grid, start: number, end: number, duration: number): { grid: Grid; id: string } {
+  let grid = g;
+  if (end < duration - 0.05) grid = splitAt(grid, end, duration).grid;
+  return splitAt(grid, start, duration);
+}
+
+/** Make the beat nearest `t` the first beat of a bar. */
+export function makeDownbeat(g: Grid, t: number, duration: number): Grid {
+  const i = segmentIndexAt(g, t);
+  if (i < 0) return g;
+  const s = g[i];
+  const p = period(s);
+  const k = Math.round((t - s.start) / p);
+  const shift = ((k % s.beats) + s.beats) % s.beats;
+  if (shift === 0) return g;
+  // The first segment grows backwards into the intro; later ones move their
+  // start forwards so they don't overlap the previous segment.
+  const start = i === 0 ? s.start - (s.beats - shift) * p : s.start + shift * p;
+  if (start >= segmentEnd(g, i, duration)) return g;
+  return g.map((x, j) => (j === i ? { ...x, start } : x));
+}
+
+export function updateSegment(g: Grid, id: string, patch: Partial<Omit<TempoSegment, "id">>): Grid {
+  return sorted(g.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+}
+
+export const removeSegment = (g: Grid, id: string): Grid => g.filter((s) => s.id !== id);
+
+/** "♩ = 168" or "♪ = 210" for eighth-note beats. */
+export const tempoLabel = (s: TempoSegment) => `${s.unit === 8 ? "♪" : s.unit === 2 ? "𝅗𝅥" : "♩"} ${Math.round(s.bpm)}`;
+export const sigLabel = (s: TempoSegment) => `${s.beats}/${s.unit}`;

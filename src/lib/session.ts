@@ -1,4 +1,5 @@
 import type { Marker, Region } from "./types";
+import type { Grid } from "./grid";
 
 /** Per-track practice state, remembered between launches. */
 export interface Session {
@@ -8,6 +9,8 @@ export interface Session {
   speed: number;
   semitones: number;
   cents: number;
+  /** Tempo and time signature by segment. */
+  grid: Grid;
 }
 
 /** Where a track came from, for imported audio. */
@@ -22,6 +25,8 @@ export interface TrackMeta {
 export interface Settings {
   midiMonitor: boolean;
   synthVolume: number;
+  metronome: boolean;
+  clickVolume: number;
 }
 
 export const defaultSession = (): Session => ({
@@ -31,6 +36,7 @@ export const defaultSession = (): Session => ({
   speed: 1,
   semitones: 0,
   cents: 0,
+  grid: [],
 });
 
 function read<T>(key: string, fallback: T): T {
@@ -54,7 +60,7 @@ export function loadMeta(path: string): TrackMeta | null {
 }
 export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
 
-export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8 });
+export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7 });
 export const saveSettings = (s: Settings) => localStorage.setItem("shed:settings", JSON.stringify(s));
 
 const RECENTS = "shed:recent";

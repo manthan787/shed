@@ -21,6 +21,7 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 - **Import from links**: paste a **YouTube** link to download the audio, or a **Spotify** track link. Spotify doesn't share its audio, so Shed reads the track's details and finds the same recording on YouTube, matched by length. This needs [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`brew install yt-dlp`).
 - **Record licks**: press `R` and play along on MIDI or the computer keyboard at any speed. Each pass of the cycle becomes a take, timed against the original recording. Keep the best take as a **lick**: named, tagged and grouped in a library of plain JSON files in `~/Music/Shed/Licks`. **Hear notes** plays your transcription alongside the record so you can check it. **Export MIDI** for any DAW or notation app.
 - **A waveform you can zoom into like a DAW's**: peak and RMS drawing, zoom all the way down to individual samples to find transients, drag in the ruler to zoom, adjust waveform height, zoom to the cycle with `Z`
+- **Tempo and time signature, section by section**: tap the beat with `T` at any playback speed, or let Shed **detect the tempo** of the whole song, a section or the cycle. Give a section its own tempo or metre (a 3/4 bridge, a double-time shout chorus) and bar numbers carry on across the change. The ruler shows bars and beats, beat lines run through the waveform, cycles and sections snap to beats, and a **metronome click** (`K`) follows the grid.
 - **Keyboard-first**: press `?` in the app for every shortcut
 - Speed, pitch, cycle and sections are **remembered for each track**
 - Opens MP3, M4A/AAC, WAV, AIFF, FLAC, OGG and ALAC
@@ -81,7 +82,10 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Record takes while playing along; lick library; MIDI export
 - [x] Zoomable waveform down to individual samples
 
+- [x] Beat grid: tap tempo, tempo detection, tempo and metre per section, metronome
+
 **Next**
+- [ ] **Lead sheet view**: the transcription as notation (swing-aware quantising, chord symbols) alongside the recording, plus MusicXML and PDF export
 - [ ] **Playback assessment**: play a lick along with the record and get timing feedback (early/late per note, consistency, swing ratio), first from MIDI, then from **audio** (onset detection for any instrument, pitch tracking for single-note instruments), with latency calibration
 - [ ] Practice routines: exercises generated from licks (all 12 keys, rhythmic displacement, fragments, tempo ladders), scheduled by assessment scores
 - [ ] Spectrogram lane under the waveform

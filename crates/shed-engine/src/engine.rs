@@ -10,12 +10,14 @@ use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use crossbeam_channel::{bounded, Receiver, Sender};
 
 use crate::analysis::{Analyzer, KEYS};
+pub use crate::click::Click;
 use crate::decode::{decode_file, resample_stereo, to_stereo};
 use crate::peaks::{compute_peaks, compute_rms, wave_detail, WaveDetail};
 pub use crate::renderer::GuideNote;
 use crate::renderer::{
     Command, Renderer, Shared, Track, MAX_PITCH_SEMITONES, MAX_SPEED, MIN_SPEED,
 };
+pub use crate::tempo::TempoEstimate;
 use crate::{EngineError, Result};
 
 /// Peaks per second of audio in [`TrackInfo::peaks`].
@@ -199,6 +201,36 @@ impl Engine {
             n.sort_by_key(|g| g.start);
             Arc::new(n)
         })))
+    }
+
+    /// Metronome clicks at these times (seconds of the recording, with
+    /// accent for downbeats). `None` removes them.
+    pub fn set_clicks(&self, clicks: Option<Vec<(f64, bool)>>) -> Result<()> {
+        let sr = self.sample_rate as f64;
+        self.send(Command::SetClicks(clicks.map(|c| {
+            let mut v: Vec<Click> = c
+                .into_iter()
+                .filter(|(t, _)| *t >= 0.0)
+                .map(|(t, accent)| Click {
+                    frame: (t * sr).round() as usize,
+                    accent,
+                })
+                .collect();
+            v.sort_by_key(|c| c.frame);
+            Arc::new(v)
+        })))
+    }
+
+    /// Metronome volume, 0..=1.
+    pub fn set_click_volume(&self, volume: f32) {
+        self.shared.click_volume.store(volume.clamp(0.0, 1.0));
+    }
+
+    /// Estimate the tempo and beats of `start..end` seconds of the loaded
+    /// track. CPU-heavy for long ranges: call off the UI thread.
+    pub fn detect_tempo(&self, start: f64, end: f64) -> Option<TempoEstimate> {
+        let track = self.track.lock().unwrap().clone()?;
+        crate::tempo::estimate(&track.samples, self.sample_rate, start, end)
     }
 
     /// Current playhead in seconds of the original recording.

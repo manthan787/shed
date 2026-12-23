@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use shed_engine::Engine;
 use tauri::{Emitter, Manager, State};
 
@@ -210,6 +210,58 @@ fn waveform(
     }))
 }
 
+/// Where playback is right now, in seconds of the recording (for taps).
+#[tauri::command]
+fn source_time(state: State<'_, AppState>) -> Result<f64, String> {
+    Ok(state.engine()?.source_time())
+}
+
+#[derive(Serialize)]
+struct TempoDto {
+    bpm: f64,
+    beats: Vec<f64>,
+    confidence: f32,
+}
+
+/// Estimate tempo and beats for a range of the track.
+#[tauri::command]
+async fn detect_tempo(
+    state: State<'_, AppState>,
+    start: f64,
+    end: f64,
+) -> Result<Option<TempoDto>, String> {
+    let engine = state.engine()?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.detect_tempo(start, end).map(|e| TempoDto {
+            bpm: e.bpm,
+            beats: e.beats,
+            confidence: e.confidence,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[derive(Deserialize)]
+struct ClickDto {
+    time: f64,
+    accent: bool,
+}
+
+#[tauri::command]
+fn set_clicks(state: State<'_, AppState>, clicks: Option<Vec<ClickDto>>) -> Result<(), String> {
+    state
+        .engine()?
+        .set_clicks(clicks.map(|c| c.into_iter().map(|c| (c.time, c.accent)).collect()))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_click_volume(state: State<'_, AppState>, volume: f32) -> Result<(), String> {
+    state.engine()?.set_click_volume(volume);
+    Ok(())
+}
+
 #[tauri::command]
 fn engine_status(state: State<'_, AppState>) -> Result<u32, String> {
     Ok(state.engine()?.sample_rate())
@@ -266,6 +318,10 @@ pub fn run() {
             import::download_audio,
             set_guide,
             waveform,
+            source_time,
+            detect_tempo,
+            set_clicks,
+            set_click_volume,
             library::library_location,
             library::library_list,
             library::library_save,

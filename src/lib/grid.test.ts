@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import {
+  beatsBetween,
+  fitTaps,
+  makeDownbeat,
+  positionAt,
+  retime,
+  splitAt,
+  splitSection,
+  type Grid,
+} from "./grid";
+
+const seg = (start: number, bpm: number, beats = 4, unit = 4, id = `s${start}`) => ({ id, start, bpm, beats, unit });
+
+describe("beat grid", () => {
+  it("lists beats with bar numbers", () => {
+    const g: Grid = [seg(1, 120)];
+    const b = beatsBetween(g, 0, 3.1, 100);
+    expect(b.map((x) => x.time)).toEqual([1, 1.5, 2, 2.5, 3]);
+    expect(b.map((x) => `${x.bar}.${x.beat}`)).toEqual(["1.1", "1.2", "1.3", "1.4", "2.1"]);
+  });
+
+  it("continues bar numbers across a change of metre", () => {
+    // Two bars of 4/4 at 120 (4 s), then 3/4 at 180.
+    const g: Grid = [seg(0, 120), seg(4, 180, 3)];
+    expect(positionAt(g, 4, 100)).toMatchObject({ bar: 3, beat: 1 });
+    expect(positionAt(g, 4 + 3 * (60 / 180), 100)).toMatchObject({ bar: 4, beat: 1 });
+    expect(positionAt(g, -1, 100)).toBeNull();
+  });
+
+  it("counts a partial bar before a change", () => {
+    // 4/4 at 120, but the change comes after 1.5 bars.
+    const g: Grid = [seg(0, 120), seg(3, 120)];
+    expect(positionAt(g, 3, 100)).toMatchObject({ bar: 3, beat: 1 });
+  });
+
+  it("fits taps, tolerating a missed tap and a stray one", () => {
+    const p = 60 / 168;
+    const taps = [0, 1, 2, 4, 5, 6, 7].map((i) => 10 + i * p + (i % 2 ? 0.008 : -0.006));
+    taps.splice(4, 0, 10 + 3.5 * p); // stray tap between beats
+    const fit = fitTaps(taps)!;
+    expect(60 / fit.period).toBeCloseTo(168, 0);
+    expect(fit.first).toBeCloseTo(10, 1);
+    expect(fitTaps([1, 2, 3])).toBeNull();
+  });
+
+  it("starts a grid with the tapped beat as a downbeat", () => {
+    const g = retime([], 2.0, 0.5, 100);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ start: 2, bpm: 120, beats: 4 });
+  });
+
+  it("retiming keeps which beat of the bar the anchor was", () => {
+    // 4/4 at 120 from 0: the beat at 11.5 s is bar 6 beat 4.
+    const g: Grid = [seg(0, 120)];
+    const out = retime(g, 11.5, 60 / 126, 100);
+    expect(out[0].bpm).toBeCloseTo(126, 1);
+    expect(positionAt(out, 11.5, 100)).toMatchObject({ beat: 4 });
+  });
+
+  it("gives a section its own tempo and restores it after", () => {
+    const g: Grid = [seg(0, 120)];
+    const { grid, id } = splitSection(g, 8, 16, 100);
+    expect(grid.map((s) => s.start)).toEqual([0, 8, 16]);
+    expect(grid.find((s) => s.id === id)!.start).toBe(8);
+    // A section boundary slightly off the beat snaps to it.
+    expect(splitAt(g, 8.1, 100).grid[1].start).toBe(8);
+  });
+
+  it("moves the downbeat", () => {
+    const g: Grid = [seg(2, 120)];
+    // Make 3.0 s (beat 3) a downbeat: the first segment grows backwards.
+    const out = makeDownbeat(g, 3.0, 100);
+    expect(positionAt(out, 3.0, 100)).toMatchObject({ beat: 1 });
+    expect(out[0].start).toBeCloseTo(1, 6);
+  });
+});

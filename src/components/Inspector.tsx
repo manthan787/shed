@@ -30,6 +30,8 @@ interface Props {
   onToggleGuide: () => void;
   onExportLick: (l: Lick) => void;
   onCloseLick: () => void;
+  /** The Tempo section, rendered after Cycle. */
+  tempoPanel?: React.ReactNode;
 }
 
 const SPEEDS = [0.5, 0.6, 0.75, 0.9, 1];
@@ -108,6 +110,8 @@ export function Inspector(p: Props) {
           <p className="insp-hint">Drag in the ruler or across the waveform, or press [ and ] while listening.</p>
         )}
       </Row>
+
+      {p.tempoPanel}
 
       <NotesSection {...p} />
 

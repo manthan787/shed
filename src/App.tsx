@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
@@ -29,6 +29,20 @@ import { KeyboardPanel } from "./components/KeyboardPanel";
 import { TYPING_KEYS } from "./components/Keyboard";
 import { Overview } from "./components/Overview";
 import { ZoomBar } from "./components/ZoomBar";
+import { TempoPanel, type DetectState } from "./components/TempoPanel";
+import {
+  beatsBetween,
+  fitTaps,
+  makeDownbeat,
+  positionAt,
+  removeSegment,
+  retime,
+  segmentIndexAt,
+  splitAt,
+  splitSection,
+  updateSegment,
+  type Grid,
+} from "./lib/grid";
 import { Shortcuts } from "./components/Shortcuts";
 import { FolderIcon, LinkIcon } from "./components/Icons";
 
@@ -50,6 +64,13 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [meta, setMeta] = useState<TrackMeta | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** A short, self-dismissing hint (not an error). */
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), 2600);
+    return () => window.clearTimeout(id);
+  }, [notice]);
   const [dialog, setDialog] = useState<"help" | "import" | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
@@ -58,6 +79,11 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [heard, setHeard] = useState<number[]>(NO_KEYS);
   const [view, setView] = useState<View>({ start: 0, end: 1 });
   const [ampZoom, setAmpZoom] = useState(1);
+  const [grid, setGrid] = useState<Grid>([]);
+  const [selectedSegment, setSelectedSegment] = useState<string | null>(null);
+  const [detect, setDetect] = useState<DetectState>({ kind: "idle" });
+  const [tapInfo, setTapInfo] = useState<{ count: number; bpm: number | null } | null>(null);
+  const taps = useRef<{ list: number[]; lastRaw: number; offset: number; timer: number }>({ list: [], lastRaw: 0, offset: 0, timer: 0 });
 
   const [speed, setSpeed] = useState(1);
   const [semitones, setSemitones] = useState(0);
@@ -228,6 +254,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setSpeed(s.speed);
       setSemitones(s.semitones);
       setCents(s.cents);
+      setGrid(s.grid ?? []);
+      setSelectedSegment(null);
+      setDetect({ kind: "idle" });
       last.current = { pos: 0, at: performance.now(), playing: false };
       // Push explicitly: effects won't fire if values equal the previous track's.
       await engine.setSpeed(s.speed);
@@ -275,8 +304,16 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
   useEffect(() => {
-    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents });
-  }, [track, markers, loop, loopEnabled, speed, semitones, cents]);
+    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid });
+  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid]);
+
+  // Metronome: one click per beat of the grid, accented on downbeats.
+  useEffect(() => {
+    if (!track) return;
+    if (!settings.metronome || grid.length === 0) void engine.setClicks(null);
+    else void engine.setClicks(beatsBetween(grid, 0, duration, duration).map((b) => ({ time: b.time, accent: b.beat === 1 })));
+  }, [track, grid, settings.metronome, duration]);
+  useEffect(() => void engine.setClickVolume(settings.clickVolume), [settings.clickVolume]);
 
   // Keep the playhead in view while playing.
   useEffect(() => {
@@ -513,6 +550,129 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     }
   }, [preview, track, licks, focusLick]);
 
+  // ---------- Tempo ----------
+  const toggleMetronome = useCallback(() => setSettings((s) => ({ ...s, metronome: !s.metronome })), []);
+
+  /** The tempo segment the panel edits: the selected one, else the one at the playhead. */
+  const activeSegment = useMemo(() => {
+    const sel = grid.find((g) => g.id === selectedSegment);
+    if (sel) return sel;
+    const i = segmentIndexAt(grid, position);
+    return grid[i >= 0 ? i : 0] ?? null;
+  }, [grid, selectedSegment, position]);
+
+  const finishTaps = useCallback(
+    (commit: boolean) => {
+      const t = taps.current;
+      window.clearTimeout(t.timer);
+      const list = t.list;
+      t.list = [];
+      t.offset = 0;
+      setTapInfo(null);
+      if (!commit) return;
+      const fit = fitTaps(list);
+      if (!fit) {
+        setNotice("Tap at least four beats to set the tempo.");
+        return;
+      }
+      setGrid((g) => {
+        const next = retime(g, fit.first, fit.period, duration);
+        const seg = next[segmentIndexAt(next, fit.first)];
+        if (seg) setSelectedSegment(seg.id);
+        return next;
+      });
+      setDetect({ kind: "idle" });
+    },
+    [duration],
+  );
+
+  /** One tap: timestamped on the recording's timeline, at any speed. */
+  const tap = useCallback(async () => {
+    if (!track) return;
+    if (!last.current.playing) {
+      togglePlay();
+      setNotice("Tap T on each beat.");
+      return;
+    }
+    const raw = await engine.sourceTime();
+    const t = taps.current;
+    // Looping: the clock jumps back at the loop end. Keep counting forwards.
+    if (t.list.length && raw < t.lastRaw - 0.05 && loop && loopEnabled) t.offset += loop.end - loop.start;
+    t.lastRaw = raw;
+    t.list.push(raw + t.offset);
+    const fit = fitTaps(t.list);
+    setTapInfo({ count: t.list.length, bpm: fit ? 60 / fit.period : null });
+    window.clearTimeout(t.timer);
+    t.timer = window.setTimeout(() => finishTaps(true), 2500);
+  }, [track, togglePlay, loop, loopEnabled, finishTaps]);
+
+  /** What Detect analyses: the cycle, the selected section, or the whole song. */
+  const detectRange = useMemo(() => {
+    if (loop) return { start: loop.start, end: loop.end, label: "the cycle" };
+    const i = markers.findIndex((m) => m.id === selectedMarker);
+    if (i >= 0) return { start: markers[i].time, end: markers[i + 1]?.time ?? duration, label: markers[i].label || `section ${i + 1}` };
+    return { start: 0, end: duration, label: "the whole song" };
+  }, [loop, markers, selectedMarker, duration]);
+
+  const detectTempo = useCallback(async () => {
+    const r = detectRange;
+    setDetect({ kind: "busy" });
+    try {
+      const est = await engine.detectTempo(r.start, r.end);
+      if (!est || est.beats.length < 4) {
+        setDetect({ kind: "none" });
+        return;
+      }
+      setGrid((g) => {
+        const next = retime(g, est.beats[0], 60 / est.bpm, duration);
+        const seg = next[segmentIndexAt(next, est.beats[0])];
+        if (seg) setSelectedSegment(seg.id);
+        return next;
+      });
+      setDetect({ kind: "found", bpm: est.bpm, confidence: est.confidence });
+    } catch (e) {
+      setDetect({ kind: "none" });
+      setNotice(`Couldn’t detect the tempo: ${e}`);
+    }
+  }, [detectRange, duration]);
+
+  const sectionTempo = useCallback(
+    (markerId: string) => {
+      const i = markers.findIndex((m) => m.id === markerId);
+      if (i < 0) return;
+      const { grid: next, id } = splitSection(grid, markers[i].time, markers[i + 1]?.time ?? duration, duration);
+      setGrid(next);
+      setSelectedSegment(id);
+      setSelectedMarker(markerId);
+    },
+    [markers, grid, duration],
+  );
+
+  const addTempoChange = useCallback(
+    (t: number) => {
+      const { grid: next, id } = splitAt(grid, t, duration);
+      setGrid(next);
+      setSelectedSegment(id);
+    },
+    [grid, duration],
+  );
+
+  const editSegment = useCallback((id: string) => {
+    setSelectedSegment(id);
+    window.setTimeout(() => {
+      const el = document.getElementById("tempo-bpm") as HTMLInputElement | null;
+      el?.focus();
+      el?.select();
+    }, 0);
+  }, []);
+
+  const barBeat = useMemo(() => {
+    const pos = positionAt(grid, position, duration);
+    return pos ? `${pos.bar}.${pos.beat}` : null;
+  }, [grid, position, duration]);
+
+  const segmentBar = useMemo(() => (activeSegment ? positionAt(grid, activeSegment.start + 1e-4, duration)?.bar ?? null : null), [grid, activeSegment, duration]);
+
   // ---------- Zoom ----------
   const zoomBy = useCallback(
     (factor: number) => {
@@ -545,6 +705,31 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         setMenu({ x, y, items: [{ label: "Add section here", onSelect: () => addMarker(hit.time) }] });
         return;
       }
+      if (hit.kind === "tempo") {
+        const seg = hit.segment;
+        setMenu({
+          x,
+          y,
+          items: [
+            { label: "Add tempo change here", onSelect: () => addTempoChange(hit.time) },
+            ...(seg
+              ? (["separator", { label: grid.length > 1 ? "Remove tempo change" : "Remove tempo", danger: true, onSelect: () => setGrid((g) => removeSegment(g, seg.id)) }] as MenuItem[])
+              : []),
+          ],
+        });
+        return;
+      }
+      if (hit.kind === "beat") {
+        setMenu({
+          x,
+          y,
+          items: [
+            { label: "Make this beat a downbeat", onSelect: () => setGrid((g) => makeDownbeat(g, hit.time, duration)) },
+            { label: "Add tempo change here", onSelect: () => addTempoChange(hit.time) },
+          ],
+        });
+        return;
+      }
       const m = hit.marker;
       const index = markers.findIndex((mm) => mm.id === m.id);
       setMenu({
@@ -553,6 +738,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         items: [
           { label: "Rename", onSelect: () => setEditingMarker(m.id) },
           { label: "Cycle this section", onSelect: () => loopSection(m.id) },
+          { label: "Set tempo for this section", onSelect: () => sectionTempo(m.id) },
           { label: "Go to section", shortcut: index < 9 ? String(index + 1) : undefined, onSelect: () => seek(m.time) },
           "separator",
           { swatches: SECTION_COLORS, selected: (m.color ?? index) % SECTION_COLORS.length, onSelect: (c) => updateMarker(m.id, { color: c }) },
@@ -561,7 +747,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         ],
       });
     },
-    [markers, addMarker, loopSection, seek, updateMarker, deleteMarker],
+    [markers, addMarker, loopSection, seek, updateMarker, deleteMarker, addTempoChange, sectionTempo, grid.length, duration],
   );
 
   // ---------- Keyboard ----------
@@ -616,9 +802,22 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         return;
       }
       if (!track) return;
+      if (tapInfo && (e.key === "Enter" || e.key === "Escape")) {
+        e.preventDefault();
+        finishTaps(e.key === "Enter");
+        return;
+      }
       const p = last.current.pos;
       let handled = true;
       switch (e.key) {
+        case "t":
+        case "T":
+          if (!e.repeat) void tap();
+          break;
+        case "k":
+        case "K":
+          if (grid.length) toggleMetronome();
+          break;
         case " ":
           togglePlay();
           break;
@@ -702,7 +901,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [track, dialog, saving, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
+  }, [track, dialog, saving, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
 
   // Leaving musical typing releases any notes still down.
   useEffect(() => {
@@ -730,6 +929,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         onToStart={() => seek(loopEnabled && loop ? loop.start : 0)}
         onTogglePlay={togglePlay}
         onToggleLoop={toggleLoop}
+        metronome={settings.metronome && grid.length > 0}
+        hasGrid={grid.length > 0}
+        onToggleMetronome={toggleMetronome}
+        barBeat={barBeat}
         onHelp={() => setDialog("help")}
         recording={recording}
         libraryOpen={libraryOpen}
@@ -740,6 +943,11 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       {error && (
         <div className="toast" role="alert" onClick={() => setError(null)}>
           {error}
+        </div>
+      )}
+      {notice && !error && (
+        <div className="toast info" role="status" onClick={() => setNotice(null)}>
+          {notice}
         </div>
       )}
 
@@ -777,12 +985,40 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               onToggleGuide={() => setGuideOn((g) => !g)}
               onExportLick={exportLick}
               onCloseLick={() => setSelectedLickId(null)}
+              tempoPanel={
+                <TempoPanel
+                  grid={grid}
+                  segment={activeSegment}
+                  segmentBar={segmentBar}
+                  detectScope={detectRange.label}
+                  detect={detect}
+                  metronome={settings.metronome}
+                  clickVolume={settings.clickVolume}
+                  onTap={() => void tap()}
+                  onDetect={() => void detectTempo()}
+                  onChange={(id, patch) => setGrid((g) => updateSegment(g, id, patch))}
+                  onRemove={(id) => {
+                    setGrid((g) => removeSegment(g, id));
+                    setSelectedSegment(null);
+                  }}
+                  onClickVolume={(v) => setSettings((st) => ({ ...st, clickVolume: v }))}
+                />
+              }
               onClearLoop={() => {
                 setLoop(null);
                 setLoopEnabled(false);
               }}
             />
             <div className="editor">
+              {tapInfo && (
+                <div className="tap-hud" role="status">
+                  <span className="tap-bpm tnum">{tapInfo.bpm ? Math.round(tapInfo.bpm) : "–"}</span>
+                  <span className="tap-unit">BPM</span>
+                  <span className="tap-help">
+                    {tapInfo.count < 4 ? `Keep tapping (${tapInfo.count})` : `${tapInfo.count} taps. Return sets it, Esc cancels.`}
+                  </span>
+                </div>
+              )}
               <Arrangement
                 name={meta?.title ?? track.name}
                 peaks={track.peaks}
@@ -809,6 +1045,11 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onMarkerRename={(id, label) => updateMarker(id, { label })}
                 onEditMarker={setEditingMarker}
                 onContextMenu={openLaneMenu}
+                grid={grid}
+                selectedSegment={selectedSegment}
+                onSelectSegment={setSelectedSegment}
+                onEditSegment={editSegment}
+                onSegmentMove={(id, start) => setGrid((g) => updateSegment(g, id, { start }))}
                 clip={clip}
                 lickBoxes={lickBoxes}
                 recording={recording}

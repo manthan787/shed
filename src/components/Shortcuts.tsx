@@ -5,6 +5,8 @@ const GROUPS: [string, [string, string][]][] = [
     ["← →", "Back or forward 1 s (with ⇧, 5 s)"],
     ["↑ ↓", "Speed up or down 5%"],
     ["R", "Record what you play along (each cycle pass is a take)"],
+    ["T", "Tap the tempo (Return sets it, Esc cancels)"],
+    ["K", "Metronome click"],
   ]],
   ["Cycle and sections", [
     ["C", "Turn cycle on or off"],
