@@ -326,7 +326,8 @@ pub fn run() {
             library::library_list,
             library::library_save,
             library::library_delete,
-            library::export_midi
+            library::export_midi,
+            library::save_text_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shed");

@@ -34,3 +34,6 @@ export const LibraryIcon = () => (
 export const MetronomeIcon = () => (
   <svg {...base}><path d="M5.6 2.5h4.8l2.4 11H3.2Z" /><path d="M3.6 11.5h8.8" /><path d="m8 10 4.5-6.5" /></svg>
 );
+export const SheetIcon = () => (
+  <svg {...base}><path d="M2 4h12M2 6.5h12M2 9h12M2 11.5h12" strokeWidth="1" /><ellipse cx="6" cy="11.5" rx="1.7" ry="1.3" fill="currentColor" stroke="none" transform="rotate(-20 6 11.5)" /><path d="M7.6 11V3.5" /></svg>
+);

@@ -74,14 +74,24 @@ function fakeWaveform(start: number, end: number, columns: number) {
 
 function demoLicks() {
   const n = (pitch: number, start: number, len: number) => ({ pitch, start, end: start + len, velocity: 92 });
-  const base = 61.35;
-  const notes = [62, 65, 69, 72, 71, 69, 67, 65, 64, 62].map((p, i) => n(p, base + i * 0.31 + (i % 2) * 0.06, 0.24));
+  // A swung Dm line on the demo grid (112 BPM from 9.4 s): bar 25 starts
+  // at 60.83 s. Long-short eighths at about 64% swing, then a quarter.
+  const beat = 60 / 112;
+  const bar = 9.4 + 24 * 4 * beat;
+  const line = [69, 67, 65, 64, 62, 61, 62, 65, 69, 72, 71, 70, 69, 65, 67, 64];
+  const notes = line.map((p, i) => {
+    const b = Math.floor((i + 1) / 2);
+    const off = (i + 1) % 2 === 1 ? 0.64 : 0;
+    const start = bar + (b + off) * beat + (i % 3 === 0 ? 0.008 : -0.006);
+    return n(p, start, (off ? 0.3 : 0.55) * beat);
+  });
+  notes.push(n(62, bar + 8.64 * beat, 1.3 * beat));
   const mk = (id: string, title: string, collection: string, tags: string[], region: { start: number; end: number }, ns: typeof notes) => ({
     schema: 1, id, title, collection, tags, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-2" + id.length + "T10:00:00Z",
     song: { path: DEMO_PATH, title: "Blue in Green (demo)", source: "file" }, region, notes: ns, recordedSpeed: 0.6,
   });
   return [
-    mk("lick-a", "Bill's descending line", "Bill Evans", ["descending", "Dm"], { start: 61.35, end: 64.9 }, notes),
+    mk("lick-a", "Bill's descending line", "Bill Evans", ["descending", "Dm"], { start: bar - 0.1, end: bar + 10.2 * beat }, notes),
     mk("lick-b", "Chromatic approach", "Bill Evans", ["enclosure"], { start: 101.2, end: 103.6 }, notes.map((x) => ({ ...x, start: x.start + 39.85, end: x.end + 39.85 }))),
     mk("lick-c", "Turnaround idea", "ii–V–I", ["turnaround"], { start: 150, end: 152.5 }, notes.map((x) => ({ ...x, start: x.start + 88.65, end: x.end + 88.65 }))),
   ];

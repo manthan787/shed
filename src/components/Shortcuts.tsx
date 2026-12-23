@@ -30,6 +30,7 @@ const GROUPS: [string, [string, string][]][] = [
     ["⌥ scroll", "Waveform height"],
     ["Scroll", "Move along the song"],
     ["⌘B", "Show or hide the lick library"],
+    ["N", "Show or hide the lead sheet"],
     ["⌘O", "Open a file"],
     ["⌘L", "Import from a link"],
   ]],

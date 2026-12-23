@@ -1,5 +1,5 @@
 import { formatTime } from "../lib/time";
-import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, ToStartIcon } from "./Icons";
+import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, ToStartIcon } from "./Icons";
 
 interface Props {
   hasTrack: boolean;
@@ -26,6 +26,8 @@ interface Props {
   onToggleMetronome: () => void;
   /** "12.3" when there's a beat grid at the playhead. */
   barBeat: string | null;
+  sheetOpen: boolean;
+  onToggleSheet: () => void;
   onHelp: () => void;
 }
 
@@ -103,6 +105,9 @@ export function ControlBar(p: Props) {
           <span className="dot" />
           {midi ? p.midiDevices[0] : "No MIDI"}
         </span>
+        <button className={`tool ${p.sheetOpen ? "on" : ""}`} onClick={p.onToggleSheet} disabled={!p.hasTrack} title="Lead sheet (N)">
+          <SheetIcon /> Sheet
+        </button>
         <button className={`tool ${p.libraryOpen ? "on" : ""}`} onClick={p.onToggleLibrary} title="Lick library (⌘B)">
           <LibraryIcon /> Licks
         </button>

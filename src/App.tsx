@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
@@ -30,6 +30,9 @@ import { TYPING_KEYS } from "./components/Keyboard";
 import { Overview } from "./components/Overview";
 import { ZoomBar } from "./components/ZoomBar";
 import { TempoPanel, type DetectState } from "./components/TempoPanel";
+// Notation (VexFlow and its fonts) loads the first time the sheet opens.
+const SheetView = lazy(() => import("./components/SheetView").then((m) => ({ default: m.SheetView })));
+import { buildSheet, toMusicXml } from "./lib/notation";
 import {
   beatsBetween,
   fitTaps,
@@ -57,6 +60,7 @@ interface Preview {
   /** "start-end" in seconds. */
   view?: string;
   lick?: string;
+  sheet?: boolean;
 }
 
 export default function App({ initialPath, preview }: { initialPath?: string; preview?: Preview }) {
@@ -542,6 +546,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (!preview || !track || previewApplied.current || licks.length === 0) return;
     previewApplied.current = true;
     if (preview.library) setLibraryOpen(true);
+    if (preview.sheet) setSettings((st) => ({ ...st, sheetOpen: true }));
     const l = licks.find((x) => x.id === preview.lick);
     if (l) focusLick(l);
     if (preview.view) {
@@ -549,6 +554,28 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       if (b > a) setView({ start: a, end: b });
     }
   }, [preview, track, licks, focusLick]);
+
+  // ---------- Lead sheet ----------
+  const toggleSheet = useCallback(() => setSettings((s) => ({ ...s, sheetOpen: !s.sheetOpen })), []);
+  const exportSheet = useCallback(
+    async (opts: { feel: typeof settings.feel; clef: "treble" | "bass" }) => {
+      if (!clip || !track) return;
+      const title = clip.kind === "lick" ? clip.label : `${meta?.title ?? track.name} (transcription)`;
+      const path = await save({
+        title: "Export MusicXML",
+        defaultPath: `${title.replace(/[\\/:*?"<>|]/g, "-")}.musicxml`,
+        filters: [{ name: "MusicXML", extensions: ["musicxml"] }],
+      });
+      if (!path) return;
+      try {
+        await engine.saveTextFile(path, toMusicXml(buildSheet(clip.notes, grid, duration, opts.feel), title, opts.clef));
+        setNotice("Exported MusicXML.");
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [clip, track, meta, grid, duration],
+  );
 
   // ---------- Tempo ----------
   const toggleMetronome = useCallback(() => setSettings((s) => ({ ...s, metronome: !s.metronome })), []);
@@ -814,6 +841,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         case "T":
           if (!e.repeat) void tap();
           break;
+        case "n":
+        case "N":
+          toggleSheet();
+          break;
         case "k":
         case "K":
           if (grid.length) toggleMetronome();
@@ -901,7 +932,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [track, dialog, saving, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
+  }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
 
   // Leaving musical typing releases any notes still down.
   useEffect(() => {
@@ -933,6 +964,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         hasGrid={grid.length > 0}
         onToggleMetronome={toggleMetronome}
         barBeat={barBeat}
+        sheetOpen={settings.sheetOpen}
+        onToggleSheet={toggleSheet}
         onHelp={() => setDialog("help")}
         recording={recording}
         libraryOpen={libraryOpen}
@@ -1010,6 +1043,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               }}
             />
             <div className="editor">
+              <div className="arr-wrap">
               {tapInfo && (
                 <div className="tap-hud" role="status">
                   <span className="tap-bpm tnum">{tapInfo.bpm ? Math.round(tapInfo.bpm) : "–"}</span>
@@ -1069,7 +1103,27 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onCycle={zoomToCycle}
                 onAmpZoom={setAmpZoom}
               />
+              </div>
               <Overview peaks={track.peaks} duration={duration} position={position} view={view} loop={loop} onViewChange={setView} />
+              {settings.sheetOpen && (
+                <Suspense fallback={<div className="sheet-pane" style={{ height: settings.sheetHeight }} />}>
+                <SheetView
+                  label={clip?.label ?? null}
+                  notes={clip?.notes ?? []}
+                  grid={grid}
+                  duration={duration}
+                  position={position}
+                  playing={playing}
+                  feel={settings.feel}
+                  height={settings.sheetHeight}
+                  onFeel={(feel) => setSettings((st) => ({ ...st, feel }))}
+                  onSeek={seek}
+                  onExport={(o) => void exportSheet(o)}
+                  onResize={(sheetHeight) => setSettings((st) => ({ ...st, sheetHeight }))}
+                  onClose={toggleSheet}
+                />
+                </Suspense>
+              )}
             </div>
             {libraryOpen && (
               <LibraryPanel

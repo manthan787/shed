@@ -9,6 +9,12 @@
 - Ruler in bars and beats, beat lines through the waveform, snapping to beats, "Make this beat a downbeat"
 - Metronome click (`K`) that follows the grid, sample-accurate at any speed
 
+**Lead sheet**
+- Notation view (`N`) of the current take, lick or live recording, engraved with VexFlow and following playback
+- Swing 8ths, straight 8ths, 16ths or triplets; swung eighths written as plain eighths, with the measured swing ratio
+- Syncopations tied across the beat, notes tied across bar lines, rests filled, chords merged
+- Click a note to seek; export MusicXML
+
 ## v0.1.0 (first preview)
 
 The first downloadable build of Shed, a practice and transcription workbench for musicians.

@@ -94,6 +94,7 @@ export const engine = {
   libraryList: () => invoke<unknown[]>("library_list"),
   librarySave: (lick: unknown) => invoke<void>("library_save", { lick }),
   libraryDelete: (id: string) => invoke<void>("library_delete", { id }),
+  saveTextFile: (path: string, contents: string) => invoke<void>("save_text_file", { path, contents }),
   exportMidi: (path: string, notes: TimedNote[], name: string, bpm?: number) =>
     invoke<void>("export_midi", { path, notes, name, bpm }),
   allNotesOff: () => invoke<void>("all_notes_off"),

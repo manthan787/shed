@@ -91,6 +91,12 @@ pub struct ExportNote {
     velocity: u8,
 }
 
+/// Write a text file (e.g. MusicXML) to a path the user chose in a save dialog.
+#[tauri::command]
+pub fn save_text_file(path: String, contents: String) -> Result<(), String> {
+    std::fs::write(&path, contents).map_err(|e| format!("Couldn't write {path}: {e}"))
+}
+
 /// Write notes as a Standard MIDI File (format 0, one track).
 #[tauri::command]
 pub fn export_midi(

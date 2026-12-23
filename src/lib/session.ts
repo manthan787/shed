@@ -27,6 +27,10 @@ export interface Settings {
   synthVolume: number;
   metronome: boolean;
   clickVolume: number;
+  /** Lead sheet pane: shown, its height, and how rhythms are written. */
+  sheetOpen: boolean;
+  sheetHeight: number;
+  feel: "swing8" | "straight8" | "sixteenth" | "triplet";
 }
 
 export const defaultSession = (): Session => ({
@@ -60,7 +64,7 @@ export function loadMeta(path: string): TrackMeta | null {
 }
 export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
 
-export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7 });
+export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8" });
 export const saveSettings = (s: Settings) => localStorage.setItem("shed:settings", JSON.stringify(s));
 
 const RECENTS = "shed:recent";
