@@ -1,0 +1,278 @@
+//! Device output and the thread-safe control API.
+
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
+use crossbeam_channel::{bounded, Receiver, Sender};
+
+use crate::decode::{decode_file, resample_stereo, to_stereo};
+use crate::peaks::compute_peaks;
+use crate::renderer::{
+    Command, Renderer, Shared, Track, MAX_PITCH_SEMITONES, MAX_SPEED, MIN_SPEED,
+};
+use crate::{EngineError, Result};
+
+/// Peaks per second of audio in [`TrackInfo::peaks`].
+pub const PEAKS_PER_SECOND: u32 = 100;
+
+/// Metadata about a loaded track, returned to the UI.
+#[derive(Debug, Clone)]
+pub struct TrackInfo {
+    pub duration: f64,
+    pub source_sample_rate: u32,
+    pub source_channels: usize,
+    /// Waveform peaks (0..=1), [`PEAKS_PER_SECOND`] per second.
+    pub peaks: Vec<f32>,
+    pub peaks_per_second: u32,
+}
+
+/// The playback engine. Cheap to share: all methods take `&self`.
+///
+/// The cpal stream lives on a dedicated thread (streams aren't `Send` on
+/// every platform); this handle talks to it through atomics and channels.
+pub struct Engine {
+    shared: Arc<Shared>,
+    commands: Sender<Command>,
+    garbage: Receiver<Arc<Track>>,
+    sample_rate: u32,
+    track_frames: Mutex<usize>,
+    shutdown: Option<Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Engine {
+    /// Open the default output device and start the (initially silent) stream.
+    pub fn new() -> Result<Self> {
+        let shared = Arc::new(Shared::default());
+        let (cmd_tx, cmd_rx) = bounded::<Command>(64);
+        let (garbage_tx, garbage_rx) = bounded::<Arc<Track>>(16);
+        let (ready_tx, ready_rx) = bounded::<Result<u32>>(1);
+        let (shutdown_tx, shutdown_rx) = bounded::<()>(1);
+
+        let thread_shared = shared.clone();
+        let thread = std::thread::Builder::new()
+            .name("shed-audio".into())
+            .spawn(move || {
+                let stream = match open_stream(thread_shared, cmd_rx, garbage_tx) {
+                    Ok((stream, rate)) => {
+                        let _ = ready_tx.send(Ok(rate));
+                        stream
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                        return;
+                    }
+                };
+                // Keep the stream alive until the engine is dropped.
+                let _ = shutdown_rx.recv();
+                drop(stream);
+            })?;
+
+        let sample_rate = ready_rx
+            .recv()
+            .map_err(|_| EngineError::Device("audio thread exited".into()))??;
+
+        Ok(Self {
+            shared,
+            commands: cmd_tx,
+            garbage: garbage_rx,
+            sample_rate,
+            track_frames: Mutex::new(0),
+            shutdown: Some(shutdown_tx),
+            thread: Some(thread),
+        })
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    /// Decode, resample and load a file. Blocks while decoding, so call it
+    /// off the UI thread. Playback is paused and the playhead reset.
+    pub fn load(&self, path: &Path) -> Result<TrackInfo> {
+        // Free any tracks the audio thread has handed back.
+        while self.garbage.try_recv().is_ok() {}
+
+        let decoded = decode_file(path)?;
+        let stereo = to_stereo(&decoded.samples, decoded.channels);
+        let samples = resample_stereo(&stereo, decoded.sample_rate, self.sample_rate)?;
+        let peaks = compute_peaks(&samples, (self.sample_rate / PEAKS_PER_SECOND) as usize);
+        let frames = samples.len() / 2;
+
+        self.shared.playing.store(false, Ordering::Relaxed);
+        self.send(Command::Load(Arc::new(Track {
+            samples,
+            sample_rate: self.sample_rate,
+        })))?;
+        *self.track_frames.lock().unwrap() = frames;
+
+        Ok(TrackInfo {
+            duration: frames as f64 / self.sample_rate as f64,
+            source_sample_rate: decoded.sample_rate,
+            source_channels: decoded.channels,
+            peaks,
+            peaks_per_second: PEAKS_PER_SECOND,
+        })
+    }
+
+    pub fn play(&self) {
+        let frames = *self.track_frames.lock().unwrap();
+        if frames == 0 {
+            return;
+        }
+        // Pressing play at the very end starts over.
+        if self.shared.position.load(Ordering::Relaxed) as usize >= frames {
+            let _ = self.send(Command::Seek(0));
+        }
+        self.shared.playing.store(true, Ordering::Relaxed);
+    }
+
+    pub fn pause(&self) {
+        self.shared.playing.store(false, Ordering::Relaxed);
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.shared.playing.load(Ordering::Relaxed)
+    }
+
+    /// Current playhead in seconds of the original recording.
+    pub fn position(&self) -> f64 {
+        self.shared.position.load(Ordering::Relaxed) as f64 / self.sample_rate as f64
+    }
+
+    pub fn duration(&self) -> f64 {
+        *self.track_frames.lock().unwrap() as f64 / self.sample_rate as f64
+    }
+
+    pub fn seek(&self, seconds: f64) -> Result<()> {
+        self.send(Command::Seek(self.to_frames(seconds)))
+    }
+
+    /// Playback speed as a ratio (0.5 = half speed). Pitch is unaffected.
+    pub fn set_speed(&self, speed: f32) {
+        self.shared.speed.store(speed.clamp(MIN_SPEED, MAX_SPEED));
+    }
+
+    /// Transposition in semitones; fractional values give cents.
+    pub fn set_pitch(&self, semitones: f32) {
+        self.shared
+            .pitch_semitones
+            .store(semitones.clamp(-MAX_PITCH_SEMITONES, MAX_PITCH_SEMITONES));
+    }
+
+    /// Linear output gain (1.0 = unity).
+    pub fn set_volume(&self, volume: f32) {
+        self.shared.volume.store(volume.clamp(0.0, 2.0));
+    }
+
+    /// Loop between two times in seconds, or pass `None` to stop looping.
+    pub fn set_loop(&self, region: Option<(f64, f64)>) -> Result<()> {
+        let region = region.map(|(a, b)| {
+            let (a, b) = if a <= b { (a, b) } else { (b, a) };
+            (self.to_frames(a), self.to_frames(b))
+        });
+        self.send(Command::SetLoop(region))
+    }
+
+    fn to_frames(&self, seconds: f64) -> usize {
+        let frames = *self.track_frames.lock().unwrap();
+        ((seconds.max(0.0) * self.sample_rate as f64) as usize).min(frames)
+    }
+
+    fn send(&self, cmd: Command) -> Result<()> {
+        self.commands
+            .send(cmd)
+            .map_err(|_| EngineError::Device("audio thread is not running".into()))
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn open_stream(
+    shared: Arc<Shared>,
+    commands: Receiver<Command>,
+    garbage: Sender<Arc<Track>>,
+) -> Result<(cpal::Stream, u32)> {
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| EngineError::Device("no output device found".into()))?;
+    let supported = device
+        .default_output_config()
+        .map_err(|e| EngineError::Device(e.to_string()))?;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    let rate = config.sample_rate;
+    let renderer = Renderer::new(rate, shared, commands, garbage);
+
+    let stream = match format {
+        SampleFormat::F32 => build::<f32>(&device, config, renderer),
+        SampleFormat::I16 => build::<i16>(&device, config, renderer),
+        SampleFormat::I32 => build::<i32>(&device, config, renderer),
+        SampleFormat::U16 => build::<u16>(&device, config, renderer),
+        other => return Err(EngineError::UnsupportedFormat(format!("{other:?}"))),
+    }?;
+    stream
+        .play()
+        .map_err(|e| EngineError::Device(e.to_string()))?;
+    Ok((stream, rate))
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    mut renderer: Renderer,
+) -> Result<cpal::Stream>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = config.channels as usize;
+    // Stereo scratch buffer; large device buffers are rendered in pieces.
+    let mut scratch = vec![0.0f32; 4096 * 2];
+
+    device
+        .build_output_stream(
+            config,
+            move |data: &mut [T], _| {
+                let frames = data.len() / channels;
+                let mut offset = 0;
+                while offset < frames {
+                    let n = (frames - offset).min(scratch.len() / 2);
+                    let buf = &mut scratch[..n * 2];
+                    renderer.render(buf);
+                    for (i, frame) in data[offset * channels..(offset + n) * channels]
+                        .chunks_exact_mut(channels)
+                        .enumerate()
+                    {
+                        let (l, r) = (buf[i * 2], buf[i * 2 + 1]);
+                        if channels == 1 {
+                            frame[0] = T::from_sample((l + r) * 0.5);
+                        } else {
+                            frame[0] = T::from_sample(l);
+                            frame[1] = T::from_sample(r);
+                            for s in &mut frame[2..] {
+                                *s = T::from_sample(0.0);
+                            }
+                        }
+                    }
+                    offset += n;
+                }
+            },
+            |err| eprintln!("shed-engine: stream error: {err}"),
+            None,
+        )
+        .map_err(|e| EngineError::Device(e.to_string()))
+}

@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/shed-engine", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/manthan787/shed"
+
+# Audio DSP is far too slow unoptimised and causes dropouts, even in dev.
+# Optimise all dependencies and the engine; the app crate stays fast to rebuild.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.shed-engine]
+opt-level = 3

@@ -1,0 +1,363 @@
+//! The real-time rendering core.
+//!
+//! [`Renderer::render`] runs on the audio thread. It must never block or
+//! allocate: parameters arrive through atomics in [`Shared`], structural
+//! changes (load, seek, loop) through a lock-free [`Command`] channel, and
+//! replaced tracks are sent back to a non-real-time thread to be freed.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+
+use crossbeam_channel::{Receiver, Sender};
+use signalsmith_stretch::Stretch;
+
+use crate::atomic::AtomicF32;
+
+pub const MIN_SPEED: f32 = 0.1;
+pub const MAX_SPEED: f32 = 2.0;
+pub const MAX_PITCH_SEMITONES: f32 = 24.0;
+
+/// Frames processed per stretcher call. Keeps scratch buffers fixed-size.
+const CHUNK: usize = 512;
+/// Crossfade length at loop boundaries, in seconds.
+const LOOP_FADE_SECS: f64 = 0.010;
+
+/// Audio loaded for playback: interleaved stereo at the device sample rate.
+#[derive(Debug)]
+pub struct Track {
+    pub samples: Vec<f32>,
+    pub sample_rate: u32,
+}
+
+impl Track {
+    pub fn frames(&self) -> usize {
+        self.samples.len() / 2
+    }
+
+    #[inline]
+    fn frame(&self, index: usize) -> (f32, f32) {
+        match self.samples.get(index * 2..index * 2 + 2) {
+            Some(f) => (f[0], f[1]),
+            None => (0.0, 0.0),
+        }
+    }
+}
+
+/// Structural changes sent to the audio thread.
+#[derive(Debug)]
+pub enum Command {
+    Load(Arc<Track>),
+    Seek(usize),
+    /// Loop region as `(start, end)` frames, or `None` to disable looping.
+    SetLoop(Option<(usize, usize)>),
+}
+
+/// Parameters and state shared between the audio thread and controllers.
+#[derive(Debug)]
+pub struct Shared {
+    pub playing: AtomicBool,
+    pub speed: AtomicF32,
+    pub pitch_semitones: AtomicF32,
+    pub volume: AtomicF32,
+    /// The frame currently being heard (latency-compensated).
+    pub position: AtomicU64,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            playing: AtomicBool::new(false),
+            speed: AtomicF32::new(1.0),
+            pitch_semitones: AtomicF32::new(0.0),
+            volume: AtomicF32::new(1.0),
+            position: AtomicU64::new(0),
+        }
+    }
+}
+
+pub struct Renderer {
+    shared: Arc<Shared>,
+    commands: Receiver<Command>,
+    garbage: Sender<Arc<Track>>,
+    sample_rate: u32,
+    stretch: Stretch,
+    track: Option<Arc<Track>>,
+    /// Next frame to feed into the stretcher.
+    read_pos: usize,
+    loop_region: Option<(usize, usize)>,
+    /// Frames fed since the read head last wrapped to the loop start.
+    since_wrap: usize,
+    /// Earliest frame the listener can be hearing: the last seek target or
+    /// loop start. Stops the latency estimate from reporting a position
+    /// before where playback (re)started.
+    anchor: usize,
+    /// Fractional input frames carried between chunks so speed doesn't drift.
+    frac: f64,
+    current_pitch: f32,
+    input: Vec<f32>,
+}
+
+impl Renderer {
+    pub fn new(
+        sample_rate: u32,
+        shared: Arc<Shared>,
+        commands: Receiver<Command>,
+        garbage: Sender<Arc<Track>>,
+    ) -> Self {
+        let max_input_frames = (CHUNK as f32 * MAX_SPEED).ceil() as usize + 2;
+        Self {
+            shared,
+            commands,
+            garbage,
+            sample_rate,
+            stretch: Stretch::preset_default(2, sample_rate),
+            track: None,
+            read_pos: 0,
+            loop_region: None,
+            since_wrap: usize::MAX,
+            anchor: 0,
+            frac: 0.0,
+            current_pitch: 0.0,
+            input: vec![0.0; max_input_frames * 2],
+        }
+    }
+
+    /// Fill `out` (interleaved stereo) with the next block of audio.
+    pub fn render(&mut self, out: &mut [f32]) {
+        self.drain_commands();
+
+        let Some(track) = self.track.clone() else {
+            out.fill(0.0);
+            return;
+        };
+        if !self.shared.playing.load(Ordering::Relaxed) {
+            out.fill(0.0);
+            return;
+        }
+
+        let speed = self.shared.speed.load().clamp(MIN_SPEED, MAX_SPEED);
+        let pitch = self
+            .shared
+            .pitch_semitones
+            .load()
+            .clamp(-MAX_PITCH_SEMITONES, MAX_PITCH_SEMITONES);
+        if pitch != self.current_pitch {
+            self.stretch.set_transpose_factor_semitones(pitch, None);
+            self.current_pitch = pitch;
+        }
+
+        let frames = out.len() / 2;
+        let mut done = 0;
+        while done < frames {
+            let n = CHUNK.min(frames - done);
+            self.frac += n as f64 * speed as f64;
+            let k = self.frac.floor() as usize;
+            self.frac -= k as f64;
+
+            self.fill_input(&track, k);
+            self.stretch
+                .process(&self.input[..k * 2], &mut out[done * 2..(done + n) * 2]);
+            done += n;
+        }
+
+        let volume = self.shared.volume.load();
+        if volume != 1.0 {
+            out.iter_mut().for_each(|s| *s *= volume);
+        }
+
+        let heard = self.heard_position(speed);
+        if self.loop_region.is_none() && heard >= track.frames() {
+            // Reached the end: stop and park the playhead there.
+            self.shared.playing.store(false, Ordering::Relaxed);
+            self.seek(track.frames());
+        }
+        self.shared
+            .position
+            .store(heard.min(track.frames()) as u64, Ordering::Relaxed);
+    }
+
+    fn drain_commands(&mut self) {
+        while let Ok(cmd) = self.commands.try_recv() {
+            match cmd {
+                Command::Load(track) => {
+                    if let Some(old) = self.track.replace(track) {
+                        // Free the old buffer off the audio thread. If the
+                        // channel is somehow full we accept the dealloc here.
+                        let _ = self.garbage.try_send(old);
+                    }
+                    self.loop_region = None;
+                    self.seek(0);
+                }
+                Command::Seek(frame) => self.seek(frame),
+                Command::SetLoop(region) => {
+                    self.loop_region = region.filter(|(s, e)| e > s);
+                    self.since_wrap = usize::MAX;
+                }
+            }
+        }
+    }
+
+    fn seek(&mut self, frame: usize) {
+        let Some(track) = self.track.clone() else {
+            return;
+        };
+        let frame = frame.min(track.frames());
+        self.read_pos = frame;
+        self.anchor = frame;
+        self.frac = 0.0;
+        self.since_wrap = usize::MAX;
+        self.stretch.reset();
+        self.current_pitch = f32::NAN; // force transpose to be re-applied
+                                       // Pre-roll the stretcher with the audio just before the seek point so
+                                       // playback starts cleanly instead of fading in from silence.
+        let preroll = self.stretch.input_latency();
+        let start = frame.saturating_sub(preroll);
+        let speed = self.shared.speed.load().clamp(MIN_SPEED, MAX_SPEED);
+        self.stretch
+            .seek(&track.samples[start * 2..frame * 2], speed as f64);
+        self.shared.position.store(frame as u64, Ordering::Relaxed);
+    }
+
+    /// Copy `count` input frames into `self.input`, wrapping at the loop end
+    /// with a short crossfade so the loop point doesn't click.
+    fn fill_input(&mut self, track: &Track, count: usize) {
+        let fade = match self.loop_region {
+            Some((start, end)) => {
+                let fade = (LOOP_FADE_SECS * self.sample_rate as f64) as usize;
+                fade.min((end - start) / 4).min(start)
+            }
+            None => 0,
+        };
+
+        for i in 0..count {
+            let (l, r) = match self.loop_region {
+                Some((start, end)) => {
+                    if self.read_pos >= end {
+                        self.read_pos = start;
+                        self.anchor = start;
+                        self.since_wrap = 0;
+                    }
+                    let to_end = end - self.read_pos;
+                    if to_end <= fade && self.read_pos >= start {
+                        // Fade from the loop tail into the audio just before the
+                        // loop start, so wrapping lands exactly where that audio
+                        // continues.
+                        let g = to_end as f32 / fade as f32;
+                        let (al, ar) = track.frame(self.read_pos);
+                        let (bl, br) = track.frame(start - to_end);
+                        (al * g + bl * (1.0 - g), ar * g + br * (1.0 - g))
+                    } else {
+                        track.frame(self.read_pos)
+                    }
+                }
+                None => track.frame(self.read_pos),
+            };
+            self.input[i * 2] = l;
+            self.input[i * 2 + 1] = r;
+            self.read_pos += 1;
+            self.since_wrap = self.since_wrap.saturating_add(1);
+        }
+    }
+
+    /// Estimate which source frame is currently coming out of the speakers,
+    /// compensating for the stretcher's latency.
+    fn heard_position(&self, speed: f32) -> usize {
+        let latency = (self.stretch.input_latency() as f64
+            + self.stretch.output_latency() as f64 * speed as f64) as usize;
+        if let Some((start, end)) = self.loop_region {
+            if self.since_wrap < latency {
+                // The read head has wrapped but the listener hasn't yet.
+                return end.saturating_sub(latency - self.since_wrap).max(start);
+            }
+        }
+        self.read_pos.saturating_sub(latency).max(self.anchor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossbeam_channel::unbounded;
+
+    const RATE: u32 = 48_000;
+
+    fn setup(seconds: f32) -> (Renderer, Arc<Shared>, Sender<Command>) {
+        let shared = Arc::new(Shared::default());
+        let (tx, rx) = unbounded();
+        let (gtx, _grx) = unbounded();
+        let renderer = Renderer::new(RATE, shared.clone(), rx, gtx);
+        let frames = (RATE as f32 * seconds) as usize;
+        let samples = (0..frames)
+            .flat_map(|i| {
+                let s = (i as f32 * 440.0 * std::f32::consts::TAU / RATE as f32).sin() * 0.5;
+                [s, s]
+            })
+            .collect();
+        tx.send(Command::Load(Arc::new(Track {
+            samples,
+            sample_rate: RATE,
+        })))
+        .unwrap();
+        (renderer, shared, tx)
+    }
+
+    fn render_secs(r: &mut Renderer, secs: f32) -> Vec<f32> {
+        let mut out = vec![0.0; (RATE as f32 * secs) as usize * 2];
+        for block in out.chunks_mut(1024) {
+            r.render(block);
+        }
+        out
+    }
+
+    #[test]
+    fn silent_when_paused() {
+        let (mut r, _shared, _tx) = setup(1.0);
+        let out = render_secs(&mut r, 0.1);
+        assert!(out.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn plays_and_advances() {
+        let (mut r, shared, _tx) = setup(2.0);
+        shared.playing.store(true, Ordering::Relaxed);
+        let out = render_secs(&mut r, 0.5);
+        assert!(out.iter().any(|s| s.abs() > 0.1));
+        let pos = shared.position.load(Ordering::Relaxed) as f32 / RATE as f32;
+        assert!((0.3..=0.55).contains(&pos), "position {pos}");
+    }
+
+    #[test]
+    fn half_speed_advances_half_as_fast() {
+        let (mut r, shared, _tx) = setup(4.0);
+        shared.speed.store(0.5);
+        shared.playing.store(true, Ordering::Relaxed);
+        render_secs(&mut r, 1.0);
+        let pos = shared.position.load(Ordering::Relaxed) as f32 / RATE as f32;
+        assert!((0.35..=0.55).contains(&pos), "position {pos}");
+    }
+
+    #[test]
+    fn loop_keeps_playhead_in_region() {
+        let (mut r, shared, tx) = setup(4.0);
+        let (start, end) = (RATE as usize, RATE as usize * 3 / 2);
+        tx.send(Command::Seek(start)).unwrap();
+        tx.send(Command::SetLoop(Some((start, end)))).unwrap();
+        shared.playing.store(true, Ordering::Relaxed);
+        let mut out = vec![0.0; 1024];
+        for _ in 0..400 {
+            r.render(&mut out);
+            let pos = shared.position.load(Ordering::Relaxed) as usize;
+            assert!((start..=end).contains(&pos), "position {pos} outside loop");
+        }
+        assert!(shared.playing.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn stops_at_end() {
+        let (mut r, shared, _tx) = setup(0.25);
+        shared.playing.store(true, Ordering::Relaxed);
+        render_secs(&mut r, 1.0);
+        assert!(!shared.playing.load(Ordering::Relaxed));
+        assert_eq!(shared.position.load(Ordering::Relaxed), (RATE / 4) as u64);
+    }
+}

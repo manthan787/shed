@@ -1,0 +1,16 @@
+[package]
+name = "shed-engine"
+description = "Real-time audio engine for Shed: decoding, time-stretching, pitch-shifting and looping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+audioadapter-buffers = "5"
+cpal = "0.18"
+crossbeam-channel = "0.5"
+rubato = "5"
+signalsmith-stretch = "0.1"
+symphonia = { version = "0.6", features = ["all"] }
+thiserror = "2"
