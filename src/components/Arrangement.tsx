@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { markerColor, type Marker, type Region, type View } from "../lib/types";
 import { clamp, css, formatTime } from "../lib/time";
 import { engine, type TimedNote, type WaveDetail } from "../lib/engine";
+import { CycleIcon } from "./Icons";
 import { noteName } from "../lib/chords";
 import { beatsBetween, period, segmentEnd, sigLabel, tempoLabel, type Grid, type TempoSegment } from "../lib/grid";
 
@@ -616,7 +617,7 @@ export function Arrangement(props: Props) {
       }
       if (m.id !== props.editingMarker && x1 - x0 > 16) {
         ctx.save();
-        roundRect(ctx, x0 + 1, 3, x1 - x0 - 8, MARKER_H - 7, 4);
+        roundRect(ctx, x0 + 1, 3, x1 - x0 - (selected ? 30 : 8), MARKER_H - 7, 4);
         ctx.clip();
         ctx.fillStyle = "rgba(10,10,12,0.86)";
         ctx.fillText(m.label || `Section ${i + 1}`, Math.max(x0, 0) + 7, MARKER_H / 2 - 0.5);
@@ -954,17 +955,17 @@ export function Arrangement(props: Props) {
         if (i < 0 || editingMarker) return null;
         const x0 = Math.max(0, tToX(markers[i].time));
         const x1 = Math.min(size.w, tToX(sectionEnd(i)));
-        if (x1 - x0 < 70 || Math.min(x1 - 26, size.w - (loop ? 200 : 110)) < x0 + 40) return null;
+        if (x1 - x0 < 70 || Math.min(x1 - 24, size.w - (loop ? 200 : 110)) < x0 + 40) return null;
         const cycling = !!loop && loopEnabled && Math.abs(loop.start - markers[i].time) < 0.02 && Math.abs(loop.end - sectionEnd(i)) < 0.02;
         return (
           <button
             className={`section-cycle ${cycling ? "on" : ""}`}
-            style={{ left: Math.min(x1 - 26, size.w - (loop ? 200 : 110)), height: MARKER_H - 8 }}
+            style={{ left: Math.min(x1 - 24, size.w - (loop ? 200 : 110)) }}
             onClick={() => props.onLoopSection(markers[i].id)}
             title={cycling ? "Cycling this section. Click another section to move the cycle, or Shift-click to cycle through to it." : "Cycle this section (Shift+number). Shift-click another section to cycle through to it."}
             aria-label="Cycle this section"
           >
-            ⟳
+            <CycleIcon />
           </button>
         );
       })()}
