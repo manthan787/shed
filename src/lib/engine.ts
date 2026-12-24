@@ -15,6 +15,11 @@ export interface Track {
 }
 
 /** Full-resolution waveform for a window (see `waveform` command). */
+/** Spectrogram layout (matches the engine): rows from A0, three per semitone, to C8. */
+export const SPEC_LOW_MIDI = 21;
+export const SPEC_PER_SEMITONE = 3;
+export const SPEC_ROWS = 88 * SPEC_PER_SEMITONE;
+
 export type WaveDetail =
   | { kind: "columns"; min: number[]; max: number[]; rms: number[] }
   | { kind: "samples"; first: number; samples: number[]; sampleRate: number };
@@ -96,6 +101,9 @@ export const engine = {
   noteOff: (note: number) => invoke<number>("note_off", { note }),
   waveform: (start: number, end: number, columns: number) =>
     invoke<WaveDetail | null>("waveform", { start, end, columns }),
+  /** Spectrogram by pitch: SPEC_ROWS rows (A0 up, 3 per semitone) by `columns`, 0–255. */
+  spectrogram: async (start: number, end: number, columns: number) =>
+    new Uint8Array(await invoke<ArrayBuffer>("spectrogram", { start, end, columns })),
   sourceTime: () => invoke<number>("source_time"),
   detectTempo: (start: number, end: number) =>
     invoke<{ bpm: number; beats: number[]; confidence: number } | null>("detect_tempo", { start, end }),

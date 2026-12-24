@@ -2704,3 +2704,17 @@ button.link.danger:hover {
   font-size: 11px;
   color: var(--text-faint);
 }
+
+/* LCD speed: drag or scroll to change. */
+.lcd-speed.live {
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+  border-radius: 6px;
+}
+.lcd-speed.live:hover .lcd-value {
+  color: #fff;
+}
+.lcd-speed.live:hover .lcd-label {
+  color: var(--text-dim);
+}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatTime } from "../lib/time";
 import type { ClickSettings } from "../lib/metronome";
 import { MetronomeMenu } from "./MetronomeMenu";
@@ -11,6 +11,7 @@ interface Props {
   position: number;
   duration: number;
   speed: number;
+  onSpeed: (v: number) => void;
   semitones: number;
   cents: number;
   loopEnabled: boolean;
@@ -133,10 +134,7 @@ export function ControlBar(p: Props) {
             <span className="lcd-value">{formatTime(p.position)}</span>
             <span className="lcd-label">{p.barBeat ? `Bar ${p.barBeat}` : `of ${formatTime(p.duration, false)}`}</span>
           </div>
-          <div className="lcd-cell">
-            <span className="lcd-value">{Math.round(p.speed * 100)}%</span>
-            <span className="lcd-label">Speed</span>
-          </div>
+          <SpeedCell speed={p.speed} onSpeed={p.onSpeed} disabled={!p.hasTrack} />
           <div className="lcd-cell">
             <span className="lcd-value small">{keyShift(p.semitones, p.cents)}</span>
             <span className="lcd-label">Pitch</span>
@@ -174,5 +172,60 @@ export function ControlBar(p: Props) {
         </button>
       </div>
     </header>
+  );
+}
+
+const MIN_SPEED = 25;
+const MAX_SPEED = 150;
+
+/**
+ * The LCD's speed: drag up or down, or scroll/swipe over it, to change it a
+ * percent at a time. Double-click for 100%.
+ */
+function SpeedCell({ speed, onSpeed, disabled }: { speed: number; onSpeed: (v: number) => void; disabled: boolean }) {
+  const drag = useRef<{ y: number; x: number; from: number } | null>(null);
+  /** Scroll travel not yet turned into a whole percent. */
+  const wheel = useRef(0);
+  const pct = Math.round(speed * 100);
+  // The latest value, for scroll events that arrive faster than renders.
+  const live = useRef(pct);
+  live.current = pct;
+  const set = (v: number) => {
+    const next = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(v)));
+    if (next === live.current) return;
+    live.current = next;
+    onSpeed(next / 100);
+  };
+  return (
+    <div
+      className={`lcd-cell lcd-speed ${disabled ? "" : "live"}`}
+      title="Speed: drag up or down, or scroll over it. Double-click for 100%."
+      onPointerDown={(e) => {
+        if (disabled || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { y: e.clientY, x: e.clientX, from: pct };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        // Up or right is faster: a percent every 3 px.
+        set(d.from + Math.round((d.y - e.clientY + (e.clientX - d.x)) / 3));
+      }}
+      onPointerUp={() => (drag.current = null)}
+      onPointerCancel={() => (drag.current = null)}
+      onDoubleClick={() => !disabled && onSpeed(1)}
+      onWheel={(e) => {
+        if (disabled) return;
+        // Trackpads send many small deltas, wheels a few big ones.
+        wheel.current += -e.deltaY + e.deltaX;
+        const steps = Math.trunc(wheel.current / 8);
+        if (steps === 0) return;
+        wheel.current -= steps * 8;
+        set(live.current + steps);
+      }}
+    >
+      <span className="lcd-value">{pct}%</span>
+      <span className="lcd-label">Speed</span>
+    </div>
   );
 }

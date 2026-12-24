@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+**Speed**
+- Change the speed right on the display at the top: drag the Speed readout up or down, or scroll/swipe over it, a percent at a time. Double-click it for 100%
+
 **Metronome**
 - Its settings (volume, subdivision, swing, which beats, accent) moved out of the Tempo panel into a dropdown on the metronome button: click the arrow beside it, or right-click the button
 

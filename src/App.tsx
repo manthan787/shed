@@ -557,6 +557,12 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     };
   }, [loadPath]);
 
+  /** Speed set by hand (sidebar or the LCD): ends a speed ladder; the keys routine doesn't mind. */
+  const changeSpeed = useCallback((v: number) => {
+    setSpeed(v);
+    if (!keyRun.current) setTrainerOn(false);
+  }, []);
+
   // ---------- Routines: speed ladder, all 12 keys ----------
   /** All 12 keys: the transposition you started from and the order of keys this run. */
   const keyRun = useRef<{ base: number; plan: number[] } | null>(null);
@@ -1516,6 +1522,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         position={position}
         duration={duration}
         speed={speed}
+        onSpeed={changeSpeed}
         semitones={semitones}
         cents={cents}
         loopEnabled={loopEnabled}
@@ -1584,11 +1591,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               volume={volume}
               loop={loop}
               loopEnabled={loopEnabled}
-              onSpeed={(v) => {
-                setSpeed(v);
-                // Taking over the speed ends a speed ladder; the keys routine doesn't mind.
-                if (!keyRun.current) setTrainerOn(false);
-              }}
+              onSpeed={changeSpeed}
               onSemitones={(v) => {
                 setSemitones(v);
                 // Choosing a key yourself ends the keys routine (and keeps your choice).

@@ -212,6 +212,16 @@ impl Engine {
         Some(wave_detail(&track.samples, a, b, columns.min(8192)))
     }
 
+    /// Spectrogram of `start..end` seconds, laid out by pitch (see
+    /// [`crate::spectrogram`]). CPU-heavy for long ranges: call off the UI thread.
+    pub fn spectrogram(&self, start: f64, end: f64, columns: usize) -> Option<Vec<u8>> {
+        let track = self.track.lock().unwrap().clone()?;
+        let sr = self.sample_rate as f64;
+        let a = (start.max(0.0) * sr) as usize;
+        let b = (end.max(start) * sr).ceil() as usize;
+        Some(crate::spectrogram::spectrogram(&track.samples, self.sample_rate, a, b, columns))
+    }
+
     /// Play `notes` through the synth in time with the recording (`None` stops).
     pub fn set_guide(&self, notes: Option<Vec<GuideNote>>) -> Result<()> {
         self.send(Command::SetGuide(notes.map(|mut n| {

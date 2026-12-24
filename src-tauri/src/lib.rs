@@ -190,6 +190,22 @@ enum WaveDto {
     },
 }
 
+/// Spectrogram of the visible window, by pitch: raw bytes, rows (A0 up) by
+/// `columns`. Empty when no track is loaded.
+#[tauri::command]
+async fn spectrogram(
+    state: State<'_, AppState>,
+    start: f64,
+    end: f64,
+    columns: usize,
+) -> Result<tauri::ipc::Response, String> {
+    let engine = state.engine()?.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || engine.spectrogram(start, end, columns).unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Full-resolution waveform for the visible window, for deep zoom.
 #[tauri::command]
 fn waveform(
@@ -410,6 +426,7 @@ pub fn run() {
             import::download_audio,
             set_guide,
             waveform,
+            spectrogram,
             source_time,
             detect_tempo,
             set_clicks,
