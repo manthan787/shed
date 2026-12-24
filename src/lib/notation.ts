@@ -17,17 +17,38 @@ import { parseRoot } from "./harmony";
 import type { TimedNote } from "./engine";
 import { beatsBetween, segmentIndexAt, type Grid } from "./grid";
 
-export type Feel = "swing8" | "straight8" | "sixteenth" | "triplet";
+/**
+ * How offbeat 8ths are read: swung (long-short, written as plain 8ths) or
+ * straight. 16ths and triplets are found from the notes, beat by beat.
+ */
+export type Feel = "swing8" | "straight8";
 
 export const FEELS: { id: Feel; label: string }[] = [
-  { id: "swing8", label: "Swing 8ths" },
-  { id: "straight8", label: "Straight 8ths" },
-  { id: "sixteenth", label: "16ths" },
-  { id: "triplet", label: "Triplets" },
+  { id: "swing8", label: "Swing" },
+  { id: "straight8", label: "Straight" },
 ];
 
-/** Quantisation steps per beat. */
-const STEPS: Record<Feel, number> = { swing8: 2, straight8: 2, sixteenth: 4, triplet: 3 };
+/** Steps per beat: 8ths (6), triplets (4) and 16ths (3) all land on it. */
+const S = 12;
+
+/** A way to divide one beat: where its notes are written, and where they're heard. */
+interface Division {
+  steps: number[];
+  fracs: number[];
+  /** Simpler readings win unless the notes clearly need this one. */
+  cost: number;
+}
+
+function divisions(feel: Feel, swing: number): Division[] {
+  const and = feel === "swing8" ? swing : 0.5;
+  return [
+    { steps: [0, 6], fracs: [0, and], cost: 0 },
+    { steps: [0, 4, 8], fracs: [0, 1 / 3, 2 / 3], cost: 0.012 },
+    { steps: [0, 3, 6, 9], fracs: [0, 0.25, 0.5, 0.75], cost: 0.01 },
+  ];
+}
+
+const nearest = (fracs: number[], f: number) => fracs.reduce((best, x, k) => (Math.abs(x - f) < Math.abs(fracs[best] - f) ? k : best), 0);
 
 export interface Bar {
   bar: number;
@@ -131,9 +152,10 @@ interface Event {
 }
 
 /**
- * Build notation for `notes` against the grid. `span` fixes the bars to
- * cover (for the second staff of a piano score, which must line up with the
- * first even where it rests).
+ * Build notation for `notes` against the grid. Each beat is read as 8ths,
+ * triplets or 16ths, whichever is simplest that fits where its notes fall.
+ * `span` fixes the bars to cover (for the second staff of a piano score,
+ * which must line up with the first even where it rests).
  */
 export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: Feel, span?: { from: number; to: number }): Sheet {
   if (g.length === 0 || (notes.length === 0 && !span)) return { measures: [], swing: null };
@@ -142,7 +164,6 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
   const to = span?.to ?? Math.max(...sorted.map((n) => n.end));
   const bars = barsBetween(g, from - 1e-3, to + 1e-3, duration);
   if (bars.length === 0) return { measures: [], swing: null };
-  const S = STEPS[feel];
 
   // Absolute step at the start of each bar.
   const barStep: number[] = [];
@@ -156,24 +177,58 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     const i = barOf(t);
     return { i, f: Math.max(0, (t - bars[i].start) / bars[i].period) };
   };
-
-  const swing = measureSwing(sorted.map((n) => beatPos(n.start).f));
-  const r = feel === "swing8" ? swing ?? 2 / 3 : 0.5;
-  const quantise = (t: number) => {
+  /** Beat number from the first bar, and how far into it (a note just before a beat belongs to it). */
+  const where = (t: number) => {
     const { i, f } = beatPos(t);
     const beat = Math.floor(f);
     const frac = f - beat;
-    let sub: number;
-    if (feel === "swing8") sub = frac < r / 2 ? 0 : frac < (r + 1) / 2 ? 1 : 2;
-    else sub = Math.round(frac * S);
-    return barStep[i] + beat * S + sub;
+    return frac >= 0.875 ? { beat: barStep[i] / S + beat + 1, frac: frac - 1 } : { beat: barStep[i] / S + beat, frac };
+  };
+
+  const swing = measureSwing(sorted.map((n) => beatPos(n.start).f));
+  const divs = divisions(feel, feel === "swing8" ? (swing ?? 2 / 3) : 0.5);
+
+  // Choose each beat's division from the onsets in it.
+  const fracsByBeat = new Map<number, number[]>();
+  for (const n of sorted) {
+    const w = where(n.start);
+    const list = fracsByBeat.get(w.beat) ?? [];
+    list.push(w.frac);
+    fracsByBeat.set(w.beat, list);
+  }
+  const division = new Map<number, Division>();
+  for (const [beat, fracs] of fracsByBeat) {
+    let best = divs[0];
+    let bestCost = Infinity;
+    for (const d of divs) {
+      const err = fracs.reduce((sum, f) => sum + (f - d.fracs[nearest(d.fracs, f)]) ** 2, 0);
+      const cost = err + (fracs.some((f) => Math.abs(f) > 0.06) ? d.cost : 0);
+      if (cost < bestCost - 1e-9) {
+        best = d;
+        bestCost = cost;
+      }
+    }
+    division.set(beat, best);
+  }
+  const quantise = (t: number, isEnd = false) => {
+    const w = where(t);
+    const d = division.get(w.beat) ?? divs[0];
+    if (!isEnd) return w.beat * S + d.steps[nearest(d.fracs, w.frac)];
+    // An end may also land on the next beat.
+    const k = nearest([...d.fracs, 1], w.frac);
+    return w.beat * S + (k === d.steps.length ? S : d.steps[k]);
+  };
+  /** The shortest value in the division of the beat a step falls in. */
+  const minLen = (step: number) => {
+    const d = division.get(Math.floor(step / S)) ?? divs[0];
+    return d.steps[1] - d.steps[0];
   };
 
   // Onsets → events; same-step onsets become chords; one voice.
   const events: Event[] = [];
   for (const n of sorted) {
     const s = quantise(n.start);
-    const e = Math.max(s + 1, quantise(n.end));
+    const e = Math.max(s + minLen(s), quantise(n.end, true));
     const last = events[events.length - 1];
     if (last && last.s === s) {
       if (!last.pitches.includes(n.pitch)) last.pitches.push(n.pitch);
@@ -214,12 +269,13 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     if (cursor < b1 - b0) pieces.push({ p0: cursor, p1: b1 - b0, pitches: null, tieOut: false });
 
     for (const pc of pieces) {
-      const parts = splitPiece(pc.p0, pc.p1, S, bar.beats, feel === "triplet");
+      const parts = splitPiece(pc.p0, pc.p1, S, bar.beats);
       parts.forEach(([q0, q1], k) => {
         const lastPart = k === parts.length - 1;
         const tieAfter = pc.pitches !== null && (!lastPart || pc.tieOut);
         const len = q1 - q0;
-        const tripletPart = feel === "triplet" && (q0 % S !== 0 || len % S !== 0);
+        // Off the 16th grid: a triplet value (pieces are kept within a beat).
+        const tripletPart = q0 % 3 !== 0 || q1 % 3 !== 0;
         const pushValue = (dur: string, dots: number, quarters: number, t0: number, t1: number, tie: boolean, triplet: boolean) =>
           values.push({
             pitches: pc.pitches,
@@ -235,7 +291,7 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
         if (tripletPart) {
           // One or two triplet slots: a triplet eighth or quarter.
           const beatQuarters = 4 / bar.unit;
-          pushValue(len === 1 ? "8" : "q", 0, (len / S) * beatQuarters, q0, q1, tieAfter, true);
+          pushValue(len <= 6 ? "8" : "q", 0, (len / S) * beatQuarters, q0, q1, tieAfter, true);
           return;
         }
         let at = q0;
@@ -249,29 +305,30 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     }
     measures.push({ bar: bar.bar, beats: bar.beats, unit: bar.unit, values });
   }
-  return { measures, swing: feel === "swing8" || feel === "straight8" ? swing : null };
+  return { measures, swing };
 }
 
 /**
- * Split `[p0, p1)` (steps within a bar) where a reader expects a tie:
- * an offbeat note crossing the next beat, a note crossing the middle of a
- * 4/4 bar from beat 2 or 4, and (in triplets) anything crossing a beat
- * that isn't whole beats.
+ * Split `[p0, p1)` (steps within a bar) where a reader expects a tie: an
+ * offbeat note crossing the next beat, a note ending on a triplet inside a
+ * later beat (so triplets stay within their beat), and a note crossing the
+ * middle of a 4/4 bar from beat 2 or 4.
  */
-function splitPiece(p0: number, p1: number, S: number, beats: number, triplet: boolean): [number, number][] {
+function splitPiece(p0: number, p1: number, S: number, beats: number): [number, number][] {
   const cuts = new Set<number>();
-  if (triplet) {
-    if (p0 % S !== 0 || p1 % S !== 0) for (let b = Math.floor(p0 / S) + 1; b * S < p1; b++) cuts.add(b * S);
-  } else if (p0 % S !== 0) {
+  if (p0 % S !== 0) {
     const next = (Math.floor(p0 / S) + 1) * S;
     if (next < p1) cuts.add(next);
+  }
+  if (p1 % 3 !== 0) {
+    const last = Math.floor(p1 / S) * S;
+    if (last > p0) cuts.add(last);
   }
   if (beats === 4) {
     const mid = 2 * S;
     const startsOnBeat1or3 = p0 % (2 * S) === 0;
     if (p0 < mid && p1 > mid && !startsOnBeat1or3) cuts.add(mid);
   }
-  // Offbeat starts after a cut are handled by re-splitting the remainder.
   const pts = [p0, ...[...cuts].sort((a, b) => a - b), p1];
   const out: [number, number][] = [];
   for (let k = 0; k + 1 < pts.length; k++) out.push([pts[k], pts[k + 1]]);

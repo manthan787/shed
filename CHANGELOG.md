@@ -5,6 +5,7 @@
 **Lead sheet**
 - Piano voicings: a take played with both hands is written on a grand staff, split the way a pianist plays it (the left hand takes the bottom of each grip, as far as a hand reaches). Notes held under a moving melody become a second voice instead of being cut short. Choose Single or Piano from **Staff**, or leave it on Auto
 - **Chords ▾ → Name the chords I played** names your voicings, two a bar, as chord symbols; **Listen to the recording** still suggests the band's chords
+- 16ths and triplets are found from where the notes fall, beat by beat, so a bar can mix 8ths, 16ths and triplets. The only choice left is Swing or Straight
 - No tempo needed: without one, bars are guessed from your playing, with a button to find the song's real beat
 - MusicXML exports keep both staves and voices
 

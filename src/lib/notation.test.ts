@@ -38,7 +38,7 @@ describe("notation", () => {
 
   it("groups triplets", () => {
     const notes = [0, 1, 2].map((k) => n(60 + k, k / 6, k / 6 + 0.15));
-    const sheet = buildSheet(notes, grid, 100, "triplet");
+    const sheet = buildSheet(notes, grid, 100, "swing8");
     expect(rhythm(sheet.measures[0].values).startsWith("8t 8t 8t")).toBe(true);
   });
 
@@ -120,5 +120,34 @@ describe("held notes under a melody", () => {
     expect(xml).toContain("<voice>2</voice>");
     expect(xml).toContain("<voice>5</voice>");
     expect(xml).toContain("<stem>down</stem>");
+  });
+});
+
+describe("rhythm found from the notes", () => {
+  const g: Grid = [{ id: "a", start: 0, bpm: 60, beats: 4, unit: 4 }]; // one beat per second
+  const at = (t: number, len = 0.2, pitch = 60) => ({ pitch, start: t, end: t + len, velocity: 80 });
+  const rhythm = (vs: NoteValue[]) => vs.map((v) => `${v.pitches ? "" : "r"}${v.duration}${v.triplet ? "t" : ""}${v.dots ? "." : ""}`).join(" ");
+
+  it("reads 8ths, 16ths and triplets beat by beat in one bar", () => {
+    const notes = [
+      at(0, 0.45), at(0.5, 0.45), // beat 1: two 8ths
+      at(1, 0.22), at(1.25, 0.22), at(1.5, 0.22), at(1.75, 0.22), // beat 2: four 16ths
+      at(2, 0.3), at(2.333, 0.3), at(2.667, 0.3), // beat 3: a triplet
+      at(3, 0.95), // beat 4: a quarter
+    ];
+    const m = buildSheet(notes, g, 10, "straight8").measures[0];
+    expect(rhythm(m.values)).toBe("8 8 16 16 16 16 8t 8t 8t q");
+  });
+
+  it("keeps swung 8ths as 8ths, not triplets", () => {
+    const notes = [0, 0.66, 1, 1.66, 2, 2.66, 3, 3.66].map((t) => at(t, 0.3));
+    const m = buildSheet(notes, g, 10, "swing8").measures[0];
+    expect(m.values.every((v) => !v.triplet)).toBe(true);
+    expect(m.values.filter((v) => v.pitches).length).toBe(8);
+  });
+
+  it("doesn't call a slightly late downbeat a 16th", () => {
+    const m = buildSheet([at(0.04, 0.9), at(1.03, 0.9)], g, 10, "straight8").measures[0];
+    expect(rhythm(m.values)).toBe("q q rh");
   });
 });
