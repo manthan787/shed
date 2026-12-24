@@ -2,14 +2,14 @@
 
 **[Download Shed for Mac, Windows and Linux](https://manthan.io/shed/)**
 
-**A practice and transcription workbench for musicians.** Slow a recording down without changing pitch, loop the bar you're stuck on, mark the form, find the notes on your MIDI keyboard, and keep what you learn as a library of licks.
+**A practice and transcription workbench for musicians.** Slow a recording down without changing pitch, loop the bar you're stuck on, mark the form and the tempo, find the notes on your MIDI keyboard, see what you play written out as a lead sheet, and keep what you learn as a library of licks.
 
 Named for *woodshedding*: going off alone to work on the hard stuff until you can play it.
 
-![Shed: section markers, a cycle over a phrase, a recorded lick on the MIDI track, the lick library, and the keyboard naming a Dm9 chord](docs/screenshot.png)
+![Shed: a tempo of 112 in 4/4 with bars and beats in the ruler, a cycle over a phrase, a recorded lick on the MIDI track, the same lick written out as a lead sheet, and the keyboard naming a Dm9 chord](docs/screenshot.png)
 <sub>UI shown in browser preview mode with demo data.</sub>
 
-> **Status: early preview (v0.1).** Playback, sections, MIDI, link import, recording licks and MIDI export work. Timing feedback on your playing and notation are next. See the [roadmap](#roadmap).
+> **Status: early preview (v0.1).** Playback, sections, MIDI, link import, recording licks and MIDI export work. Tempo, the lead sheet view and timing feedback are coming in 0.2. See the [roadmap](#roadmap).
 
 ## Features
 
@@ -29,8 +29,14 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 
 <table>
 <tr>
-<td width="60%"><img src="docs/zoom.png" alt="Waveform zoomed to 140 ms, showing individual cycles and a note attack"><br><sub>Zoom down to individual samples to find exactly where a note starts.</sub></td>
-<td width="40%"><img src="docs/licks.png" alt="A recorded lick on the MIDI track next to the lick library"><br><sub>Keep takes as licks, grouped and tagged.</sub></td>
+<td colspan="2"><img src="docs/sheet.png" alt="A recorded line written out as swung eighth notes, played at 63% swing"><br><sub>The lead sheet: your take written out while you transcribe, swing and all.</sub></td>
+</tr>
+<tr>
+<td width="55%"><img src="docs/tempo.png" alt="A rubato intro with no grid, then the head at 112 BPM in 4/4 with bar numbers and beat lines"><br><sub>Tap or detect the tempo, section by section. Bars and beats line up with the waveform.</sub></td>
+<td width="45%"><img src="docs/licks.png" alt="A recorded lick on the MIDI track next to the lick library"><br><sub>Keep takes as licks, grouped and tagged.</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/zoom.png" alt="Waveform zoomed to 140 ms, showing individual cycles and a note attack"><br><sub>Zoom down to individual samples to find exactly where a note starts.</sub></td>
 </tr>
 </table>
 

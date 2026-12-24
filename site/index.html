@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Shed: transcribe solos off the record</title>
-    <meta name="description" content="Shed is a free, open-source practice and transcription workbench for musicians. Slow recordings down without changing pitch, loop sections, record what you play along, and build a library of licks. For Mac, Windows and Linux." />
+    <meta name="description" content="Shed is a free, open-source practice and transcription workbench for musicians. Slow recordings down without changing pitch, loop sections, find the tempo, record what you play along and see it as a lead sheet. For Mac, Windows and Linux." />
     <meta property="og:title" content="Shed: transcribe solos off the record" />
     <meta property="og:description" content="Slow it down, loop it, play it back. A free, open-source transcription workbench for musicians." />
     <meta property="og:image" content="assets/hero.png" />
@@ -27,8 +27,8 @@
     <header id="intro" class="hero">
       <h1>Get the solo off the record.</h1>
       <p class="lede">
-        Shed slows any recording down without changing its pitch, loops the bar you’re stuck on, and records what you
-        play against the original. Free and open source.
+        Shed slows any recording down without changing its pitch, loops the bar you’re stuck on, and writes out what
+        you play along as a lead sheet. Free and open source.
       </p>
       <div class="cta">
         <a id="download" class="button primary" href="https://github.com/manthan787/shed/releases/latest">Download Shed</a>
@@ -38,7 +38,7 @@
 
       <figure class="shot">
         <div class="cycle" aria-hidden="true"></div>
-        <img src="assets/hero.png" width="1440" height="880" alt="Shed showing a recording with coloured section markers, a yellow cycle region, a recorded lick on the MIDI track, the lick library and a piano keyboard" />
+        <img src="assets/hero.png" width="1440" height="880" alt="Shed showing a recording with a tempo of 112 in 4/4, bars and beats in the ruler, a yellow cycle region, a recorded lick on the MIDI track, the same lick written out as a swung eighth-note line, and a keyboard naming a Dm9 chord" />
       </figure>
     </header>
 
@@ -54,10 +54,21 @@
               edges 50 ms at a time, and transpose or fine-tune in cents for records that aren’t at A440.
             </p>
           </div>
-          <img class="crop" src="assets/f-arrange.png" width="1400" height="647" alt="Section markers and a yellow cycle bar above the waveform" loading="lazy" />
+          <img class="crop" src="assets/f-arrange.png" width="2409" height="800" alt="Section markers, a yellow cycle bar over bars 25 to 27, the waveform and a recorded lick on the MIDI track" loading="lazy" />
         </article>
 
         <article class="feature flip">
+          <div class="copy">
+            <h3>Find the beat</h3>
+            <p>
+              Tap along with T at any speed, or let Shed detect the tempo. Give a section its own tempo or time signature,
+              like a 3/4 bridge or a double-time chorus. The ruler counts bars and beats, and a click follows the band.
+            </p>
+          </div>
+          <img class="crop" src="assets/f-tempo.png" width="2409" height="700" alt="A rubato intro with no grid, then the head at 112 BPM in 4/4, with bar numbers in the ruler and beat lines over the waveform" loading="lazy" />
+        </article>
+
+        <article class="feature">
           <div class="copy">
             <h3>See what’s sounding</h3>
             <p>
@@ -68,6 +79,18 @@
           <img class="crop" src="assets/f-keys.png" width="1500" height="290" alt="Piano keyboard highlighting recorded pitches in orange and played notes in blue, with the chord name Dm9" loading="lazy" />
         </article>
 
+        <article class="feature wide">
+          <div class="copy">
+            <h3>See it written out</h3>
+            <p>
+              Record yourself playing along and the line appears as notation while you work. Swung eighths are written as
+              plain eighths, like a real chart, and Shed tells you how much you swung. Export MusicXML for MuseScore,
+              Sibelius or Dorico.
+            </p>
+          </div>
+          <img class="crop" src="assets/f-sheet.png" width="1929" height="320" alt="A descending bebop line in Dm written as eighth notes in 4/4, played at 63% swing" loading="lazy" />
+        </article>
+
         <article class="feature">
           <div class="copy">
             <h3>Zoom into the transients</h3>
@@ -76,18 +99,18 @@
               note starts. Drag in the ruler to zoom, and make quiet passages taller to see them.
             </p>
           </div>
-          <img class="crop" src="assets/f-zoom.png" width="1400" height="647" alt="Waveform zoomed to 140 milliseconds showing individual cycles and a note attack" loading="lazy" />
+          <img class="crop" src="assets/f-zoom.png" width="1880" height="860" alt="Waveform zoomed to 140 milliseconds showing individual cycles and a note attack" loading="lazy" />
         </article>
 
         <article class="feature flip">
           <div class="copy">
             <h3>Keep what you learn</h3>
             <p>
-              Record yourself playing along. Each pass of the cycle becomes a take; keep the best one as a lick, with tags
-              and collections. Hear it alongside the record to check it, and export it as MIDI.
+              Each pass of the cycle becomes a take; keep the best one as a lick, with tags and collections. Hear it
+              alongside the record to check it, and export it as MIDI.
             </p>
           </div>
-          <img class="crop tall" src="assets/f-library.png" width="1270" height="1400" alt="A recorded lick on the MIDI track next to the lick library, grouped into collections with tags" loading="lazy" />
+          <img class="crop tall" src="assets/f-library.png" width="1180" height="1280" alt="A recorded lick on the MIDI track next to the lick library, grouped into collections with tags" loading="lazy" />
         </article>
       </section>
 
@@ -100,7 +123,7 @@
           </li>
           <li>
             <h3>Mark the form</h3>
-            <p>Press M at the head, each chorus and the bridge. Name the sections.</p>
+            <p>Press M at the head, each chorus and the bridge. Tap T along with the band to set the tempo.</p>
           </li>
           <li>
             <h3>Cycle the phrase</h3>
@@ -108,10 +131,10 @@
           </li>
           <li>
             <h3>Play it back</h3>
-            <p>Press R and play along until a take sounds right, then save it as a lick.</p>
+            <p>Press R and play along. Watch it appear as notation, then save the take as a lick.</p>
           </li>
         </ol>
-        <p class="next">Coming next: timing feedback on your play-along, from MIDI or a microphone, and practice routines built from your licks.</p>
+        <p class="next">Coming next: timing feedback on your play-along, from MIDI or a microphone, chord symbols on the lead sheet, and practice routines built from your licks.</p>
       </section>
 
       <section id="out" class="download">

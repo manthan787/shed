@@ -179,8 +179,8 @@ h1 {
 .cycle {
   position: absolute;
   top: 0;
-  left: 31%;
-  width: 36%;
+  left: 28.5%;
+  width: 59.5%;
   height: 9px;
   border-radius: 3px;
   background: var(--cycle);
@@ -232,8 +232,26 @@ p {
   padding: 28px 0;
   border-top: 1px solid var(--line);
 }
+.feature.flip {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+}
 .feature.flip .copy {
   order: 2;
+}
+/* A full-width row: copy above, a wide image below. */
+.feature.wide {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+.feature.wide .copy {
+  order: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: clamp(24px, 5vw, 64px);
+  align-items: start;
+}
+.feature.wide .copy h3 {
+  margin: 0;
 }
 .feature .copy p {
   color: var(--dim);
@@ -365,19 +383,23 @@ footer {
     display: none;
   }
   .feature {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .feature.flip .copy {
     order: 0;
   }
+  .feature.flip,
+  .feature.wide .copy {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .workflow ol {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .workflow li {
     border-radius: 8px !important;
   }
   .oss {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .oss .button {
     grid-row: auto;
