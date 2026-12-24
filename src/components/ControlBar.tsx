@@ -1,4 +1,7 @@
+import { useState } from "react";
 import { formatTime } from "../lib/time";
+import type { ClickSettings } from "../lib/metronome";
+import { MetronomeMenu } from "./MetronomeMenu";
 import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, SongsIcon, PracticeIcon, ToStartIcon } from "./Icons";
 
 interface Props {
@@ -32,6 +35,10 @@ interface Props {
   metronome: boolean;
   hasGrid: boolean;
   onToggleMetronome: () => void;
+  clickVolume: number;
+  onClickVolume: (v: number) => void;
+  click: ClickSettings;
+  onClick: (patch: Partial<ClickSettings>) => void;
   /** "12.3" when there's a beat grid at the playhead. */
   barBeat: string | null;
   sheetOpen: boolean;
@@ -47,6 +54,7 @@ function keyShift(semitones: number, cents: number) {
 }
 
 export function ControlBar(p: Props) {
+  const [metroOpen, setMetroOpen] = useState(false);
   const midi = p.midiDevices.length > 0;
   return (
     <header className="control-bar" data-tauri-drag-region>
@@ -88,14 +96,37 @@ export function ControlBar(p: Props) {
           >
             <CycleIcon />
           </button>
-          <button
-            className={`tbtn click ${p.metronome ? "on" : ""}`}
-            onClick={p.onToggleMetronome}
-            disabled={!p.hasTrack || !p.hasGrid}
-            title={p.hasGrid ? "Metronome click (K)" : "Set a tempo to use the click"}
-          >
-            <MetronomeIcon />
-          </button>
+          <div className={`metro-split ${metroOpen ? "open" : ""}`}>
+            <button
+              className={`tbtn click ${p.metronome ? "on" : ""}`}
+              onClick={p.onToggleMetronome}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMetroOpen(true);
+              }}
+              disabled={!p.hasTrack || !p.hasGrid}
+              title={p.hasGrid ? "Metronome click (K). Right-click for settings" : "Set a tempo to use the click"}
+            >
+              <MetronomeIcon />
+            </button>
+            <button className="tbtn metro-more" onClick={() => setMetroOpen((o) => !o)} disabled={!p.hasTrack} title="Metronome settings" aria-label="Metronome settings" aria-expanded={metroOpen}>
+              <svg viewBox="0 0 8 8" width="8" height="8" aria-hidden>
+                <path d="M1.5 3 4 5.5 6.5 3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {metroOpen && (
+              <MetronomeMenu
+                on={p.metronome}
+                hasGrid={p.hasGrid}
+                volume={p.clickVolume}
+                click={p.click}
+                onToggle={p.onToggleMetronome}
+                onVolume={p.onClickVolume}
+                onClick={p.onClick}
+                onClose={() => setMetroOpen(false)}
+              />
+            )}
+          </div>
         </div>
         <div className="lcd">
           <div className="lcd-cell lcd-time">

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+**Metronome**
+- Its settings (volume, subdivision, swing, which beats, accent) moved out of the Tempo panel into a dropdown on the metronome button: click the arrow beside it, or right-click the button
+
 **Sections**
 - **Drag along the section strip** to mark a section, like drawing a cycle in the ruler, then name it. Only the part you drag becomes a section: the rest of the track is left unmarked (drawn inside a section, it splits it and the rest keeps its name). Drag either edge to resize
 - A **+ Section** button in the section strip (or M). With a cycle dragged in the ruler, it becomes **Make cycle a section**, which adds the boundaries and lets you name it

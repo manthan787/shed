@@ -2368,21 +2368,70 @@ button.link.danger:hover {
   font-weight: 500;
 }
 
-/* ---------- Metronome settings (Tempo panel) ---------- */
+/* ---------- Metronome: split button and its settings ---------- */
 
-.metro {
+.metro-split {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+.metro-split .tbtn.click {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.metro-split .metro-more {
+  width: 16px;
+  min-width: 16px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: 1px;
+  color: var(--text-dim);
+}
+.metro-split.open .metro-more {
+  color: var(--text);
+  background: var(--g3);
+}
+.metro-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: -60px;
+  z-index: 50;
+  width: 300px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  gap: 10px;
+  padding: 12px 14px 14px;
+  background: rgba(44, 46, 51, 0.97);
+  backdrop-filter: blur(20px);
+  border: 1px solid #4a4d55;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  text-align: left;
+  cursor: default;
 }
-.metro:not(.on) .metro-sub,
-.metro:not(.on) .metro-row,
-.metro:not(.on) .metro-swing,
-.metro:not(.on) .metro-vol {
+.metro-menu:not(.on) .metro-sub,
+.metro-menu:not(.on) .metro-row,
+.metro-menu:not(.on) .metro-line {
   opacity: 0.55;
+}
+.metro-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.metro-line > .insp-hint:first-child {
+  width: 48px;
+  flex: none;
+}
+.metro-line input {
+  flex: 1;
+  min-width: 0;
+}
+.metro-line .num {
+  width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .metro-head {
   display: flex;

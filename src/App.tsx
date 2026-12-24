@@ -1532,6 +1532,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         metronome={settings.metronome && grid.length > 0}
         hasGrid={grid.length > 0}
         onToggleMetronome={toggleMetronome}
+        clickVolume={settings.clickVolume}
+        onClickVolume={(v) => setSettings((st) => ({ ...st, clickVolume: v }))}
+        click={settings.click ?? defaultClick()}
+        onClick={(patch) => setSettings((st) => ({ ...st, click: { ...(st.click ?? defaultClick()), ...patch } }))}
         barBeat={barBeat}
         sheetOpen={settings.sheetOpen}
         onToggleSheet={toggleSheet}
@@ -1625,8 +1629,6 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   segmentBar={segmentBar}
                   detectScope={detectRange.label}
                   detect={detect}
-                  metronome={settings.metronome}
-                  clickVolume={settings.clickVolume}
                   onTap={() => void tap()}
                   onDetect={() => void detectTempo()}
                   onChange={(id, patch) => setGrid((g) => updateSegment(g, id, patch))}
@@ -1634,10 +1636,6 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                     setGrid((g) => removeSegment(g, id));
                     setSelectedSegment(null);
                   }}
-                  onClickVolume={(v) => setSettings((st) => ({ ...st, clickVolume: v }))}
-                  click={settings.click ?? defaultClick()}
-                  onClick={(patch) => setSettings((st) => ({ ...st, click: { ...(st.click ?? defaultClick()), ...patch } }))}
-                  onToggleMetronome={toggleMetronome}
                 />
               }
               onClearLoop={() => {
