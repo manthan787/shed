@@ -13,6 +13,7 @@
  */
 
 import { spellIn, xmlTranspose } from "./keys";
+import { parseRoot } from "./harmony";
 import type { TimedNote } from "./engine";
 import { beatsBetween, segmentIndexAt, type Grid } from "./grid";
 
@@ -305,7 +306,7 @@ export function toMusicXml(
   sheet: Sheet,
   title: string,
   clef: "treble" | "bass",
-  opts: { fifths?: number; minor?: boolean; semitones?: number; partName?: string } = {},
+  opts: { fifths?: number; minor?: boolean; semitones?: number; partName?: string; chords?: { time: number; name: string }[] } = {},
 ): string {
   const fifths = opts.fifths ?? 0;
   const transpose = xmlTranspose(opts.semitones ?? 0);
@@ -332,7 +333,15 @@ export function toMusicXml(
       out("      </attributes>");
       prevSig = sig;
     }
+    const start = m.values[0]?.time ?? 0;
+    const end = m.values[m.values.length - 1]?.end ?? start;
+    const inBar = (opts.chords ?? []).filter((c) => c.time >= start - 1e-3 && c.time < end - 1e-3);
     for (const v of m.values) {
+      // Chord symbols that start during this note go before it, offset into it.
+      for (const c of inBar.filter((c) => c.time >= v.time - 1e-3 && c.time < v.end - 1e-3)) {
+        const h = harmonyXml(c.name, v.end > v.time ? ((c.time - v.time) / (v.end - v.time)) * v.quarters * DIVISIONS : 0);
+        if (h) out(`      ${h}`);
+      }
       const dur = Math.round(v.quarters * DIVISIONS);
       const pitches = v.pitches ?? [null];
       pitches.forEach((p, k) => {
@@ -360,4 +369,40 @@ export function toMusicXml(
   out("  </part>");
   out("</score-partwise>");
   return lines.join("\n") + "\n";
+}
+
+const KINDS: Record<string, string> = {
+  "": "major",
+  m: "minor",
+  "7": "dominant",
+  maj7: "major-seventh",
+  m7: "minor-seventh",
+  "m7♭5": "half-diminished",
+  "°7": "diminished-seventh",
+  "°": "diminished",
+  "6": "major-sixth",
+  m6: "minor-sixth",
+  "7sus4": "suspended-fourth",
+  "+": "augmented",
+};
+
+const stepAlter = (s: string) => {
+  const r = parseRoot(s);
+  if (!r) return null;
+  const acc = s[1] === "♭" || s[1] === "b" ? -1 : s[1] === "♯" || s[1] === "#" ? 1 : 0;
+  return { step: s[0], alter: acc, rest: s.slice(r[1]) };
+};
+
+/** A MusicXML <harmony> for a chord name like "B♭m7/F". */
+export function harmonyXml(name: string, offsetDivs = 0): string | null {
+  const slash = name.lastIndexOf("/");
+  const main = slash > 0 ? name.slice(0, slash) : name;
+  const r = stepAlter(main);
+  if (!r) return null;
+  const kind = KINDS[r.rest];
+  const kindXml = kind ? `<kind text="${esc(r.rest)}">${kind}</kind>` : `<kind text="${esc(r.rest)}">other</kind>`;
+  const b = slash > 0 ? stepAlter(name.slice(slash + 1)) : null;
+  const bass = b ? `<bass><bass-step>${b.step}</bass-step>${b.alter ? `<bass-alter>${b.alter}</bass-alter>` : ""}</bass>` : "";
+  const off = Math.round(offsetDivs) > 0 ? `<offset>${Math.round(offsetDivs)}</offset>` : "";
+  return `<harmony><root><root-step>${r.step}</root-step>${r.alter ? `<root-alter>${r.alter}</root-alter>` : ""}</root>${kindXml}${bass}${off}</harmony>`;
 }

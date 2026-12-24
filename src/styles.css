@@ -2102,6 +2102,16 @@ button.link.danger:hover {
 
 /* ---------- Lead sheet: key, instrument, print ---------- */
 
+.sheet-head .tool {
+  white-space: nowrap;
+  flex: none;
+}
+.sheet-head > .insp-hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 .sheet-select {
   display: inline-flex;
   align-items: center;
@@ -2118,7 +2128,7 @@ button.link.danger:hover {
   font: inherit;
   font-size: 12px;
   padding: 2px 4px;
-  max-width: 170px;
+  max-width: 150px;
 }
 .sheet-print-title {
   display: none;
@@ -2171,5 +2181,65 @@ button.link.danger:hover {
   .sheet-score svg [stroke]:not([stroke="none"]),
   .sheet-score .sn.now [stroke]:not([stroke="none"]) {
     stroke: #000 !important;
+  }
+}
+
+/* ---------- Chord symbols over the staff ---------- */
+
+.sheet-score {
+  position: relative;
+}
+.sheet-chords {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.chord-lane {
+  position: absolute;
+  height: 30px;
+  pointer-events: auto;
+  cursor: text;
+  border-radius: 4px;
+}
+.chord-lane:hover {
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 6px, transparent 6px 10px);
+}
+.chord-sym {
+  position: absolute;
+  pointer-events: auto;
+  padding: 0 3px;
+  margin-left: -3px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--text);
+  font: 600 15px/22px -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.chord-sym:hover:not(:disabled) {
+  background: rgba(76, 141, 255, 0.18);
+}
+.chord-edit {
+  position: absolute;
+  pointer-events: auto;
+  width: 84px;
+  margin-left: -3px;
+  padding: 1px 4px;
+  background: var(--g2);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--text);
+  font: 600 14px/20px -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  outline: none;
+}
+@media print {
+  .chord-sym {
+    color: #000 !important;
+  }
+  .chord-lane,
+  .chord-edit {
+    display: none;
   }
 }

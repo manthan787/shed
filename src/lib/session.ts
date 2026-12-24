@@ -1,6 +1,7 @@
 import type { Marker, Region } from "./types";
 import type { Grid } from "./grid";
 import type { Take } from "./licks";
+import type { ChordSymbol } from "./harmony";
 import { defaultTrainer, type TrainerSettings } from "./trainer";
 
 /** Per-track practice state, remembered between launches. */
@@ -20,6 +21,8 @@ export interface Session {
   isolate: number;
   /** Lead sheet key in fifths, or null to detect it. */
   sheetKey: number | null;
+  /** Chord symbols, at concert pitch on the recording's timeline. */
+  chords: ChordSymbol[];
 }
 
 /** Where a track came from, for imported audio. */
@@ -62,6 +65,7 @@ export const defaultSession = (): Session => ({
   selectedTake: null,
   isolate: 0,
   sheetKey: null,
+  chords: [],
 });
 
 function read<T>(key: string, fallback: T): T {

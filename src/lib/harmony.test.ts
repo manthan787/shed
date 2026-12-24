@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chordSpans, chordsFromChroma, guessChord, replaceChords, tidyChord } from "./harmony";
+import { chordSpans, chordsFromChroma, guessChord, replaceChords, tidyChord, transposeChord } from "./harmony";
+import { harmonyXml } from "./notation";
 import type { Grid } from "./grid";
 
 const frame = (pcs: number[], bass: number[] = [], w: Record<number, number> = {}) => ({
@@ -56,5 +57,18 @@ describe("tidyChord", () => {
     expect(tidyChord("Eb-7")).toBe("E♭m7");
     expect(tidyChord("C7b9/Bb")).toBe("C7♭9/B♭");
     expect(tidyChord("  ")).toBe("");
+  });
+});
+
+describe("transposing and exporting chords", () => {
+  it("moves roots and slash basses", () => {
+    expect(transposeChord("B♭7", 2, false)).toBe("C7");
+    expect(transposeChord("E♭maj7/G", 9, true)).toBe("Cmaj7/E");
+    expect(transposeChord("Dm7♭5", 2, true)).toBe("Em7♭5");
+  });
+  it("writes MusicXML harmony", () => {
+    expect(harmonyXml("B♭m7/F")).toBe('<harmony><root><root-step>B</root-step><root-alter>-1</root-alter></root><kind text="m7">minor-seventh</kind><bass><bass-step>F</bass-step></bass></harmony>');
+    expect(harmonyXml("C7♭9")).toContain('<kind text="7♭9">other</kind>');
+    expect(harmonyXml("nope")).toBeNull();
   });
 });

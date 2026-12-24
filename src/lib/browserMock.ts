@@ -168,6 +168,18 @@ export function installBrowserMock() {
         case "note_on":
         case "note_off":
           return state.position;
+        case "chroma": {
+          // A ii–V–I–VI loop in C, two chords a bar.
+          const prog = [[2, 5, 9, 0], [7, 11, 2, 5], [0, 4, 7, 11], [9, 1, 4, 7]];
+          const spans = (args as { spans: [number, number][] }).spans;
+          return spans.map((_, i) => {
+            const pcs = prog[i % 4];
+            return {
+              treble: Array.from({ length: 12 }, (_, k) => (pcs.includes(k) ? 1 : 0.1)),
+              bass: Array.from({ length: 12 }, (_, k) => (k === pcs[0] ? 1 : 0.05)),
+            };
+          });
+        }
         case "library_list":
           return demoLicks();
         case "library_location":
@@ -211,7 +223,7 @@ export function holdDemoChord() {
 }
 
 /** Seed a demo session so the preview shows markers, a loop and a tempo map. */
-export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boolean } = {}): string {
+export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boolean; chords?: boolean } = {}): string {
   const key = `shed:session:${DEMO_PATH}`;
   if (!localStorage.getItem(key)) {
     const m = (time: number, label: string) => ({ id: crypto.randomUUID(), time, label });
@@ -250,6 +262,15 @@ export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boo
     s.selectedTake = "t2";
     s.loop = null;
     s.loopEnabled = false;
+    localStorage.setItem(key, JSON.stringify(s));
+  }
+  if (opts.chords) {
+    // Two chords a bar over bars 25–27 of the demo grid.
+    const s = JSON.parse(localStorage.getItem(key)!);
+    const beat = 60 / 112;
+    const bar = (b: number) => 9.4 + (b - 1) * 4 * beat;
+    const names = ["Dm9", "G7♭9", "Cmaj7", "A7/C♯", "Dm7", "G13"];
+    s.chords = names.map((name, i) => ({ id: `c${i}`, time: bar(25 + Math.floor(i / 2)) + (i % 2) * 2 * beat, name }));
     localStorage.setItem(key, JSON.stringify(s));
   }
   if (opts.practice) {

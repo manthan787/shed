@@ -121,3 +121,25 @@ export function tidyChord(raw: string): string {
   s = s.replace(/dim7/g, "°7").replace(/dim$/, "°").replace(/M7|Δ7?/g, "maj7").replace(/-7/g, "m7").replace(/ø7?/g, "m7♭5");
   return s;
 }
+
+const SHARP_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const LETTER_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+/** Parse a root like "B♭" at the start of a string: [pitch class, length], or null. */
+export function parseRoot(s: string): [number, number] | null {
+  const m = /^([A-G])([♭♯b#]?)/.exec(s);
+  if (!m) return null;
+  const acc = m[2] === "♭" || m[2] === "b" ? -1 : m[2] === "♯" || m[2] === "#" ? 1 : 0;
+  return [(LETTER_PC[m[1]] + acc + 12) % 12, m[0].length];
+}
+
+/** Move a chord name by some semitones, naming roots with sharps or flats. */
+export function transposeChord(name: string, semitones: number, sharps: boolean): string {
+  const names = sharps ? SHARP_NAMES : ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+  const move = (s: string) => {
+    const r = parseRoot(s);
+    return r ? names[(((r[0] + semitones) % 12) + 12) % 12] + s.slice(r[1]) : s;
+  };
+  const slash = name.lastIndexOf("/");
+  return slash > 0 ? `${move(name.slice(0, slash))}/${move(name.slice(slash + 1))}` : move(name);
+}

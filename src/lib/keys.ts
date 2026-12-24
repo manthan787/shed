@@ -120,12 +120,12 @@ export function detectKey(notes: TimedNote[]): Key | null {
 
 /** Instruments and how far above concert pitch they read. */
 export const INSTRUMENTS = [
-  { id: "C", label: "Concert", semitones: 0 },
-  { id: "Bb", label: "B♭ (trumpet, clarinet, soprano)", semitones: 2 },
-  { id: "BbTenor", label: "B♭ tenor sax", semitones: 14 },
-  { id: "Eb", label: "E♭ (alto sax)", semitones: 9 },
-  { id: "EbBari", label: "E♭ baritone sax", semitones: 21 },
-  { id: "F", label: "F (horn)", semitones: 7 },
+  { id: "C", label: "Concert", short: "Concert", semitones: 0 },
+  { id: "Bb", label: "B♭ (trumpet, clarinet, soprano)", short: "B♭", semitones: 2 },
+  { id: "BbTenor", label: "B♭ tenor sax", short: "B♭ tenor", semitones: 14 },
+  { id: "Eb", label: "E♭ (alto sax)", short: "E♭ alto", semitones: 9 },
+  { id: "EbBari", label: "E♭ baritone sax", short: "E♭ bari", semitones: 21 },
+  { id: "F", label: "F (horn)", short: "F horn", semitones: 7 },
 ] as const;
 export type InstrumentId = (typeof INSTRUMENTS)[number]["id"];
 

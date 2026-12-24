@@ -6,6 +6,7 @@
 - Key signatures: Shed detects the key (or choose one) and spells sharps and flats to suit it, with a raised leading tone in minor keys
 - Write it out for B♭, E♭ or F instruments (trumpet, clarinet, tenor, alto, baritone, horn), with the key signature transposed
 - Print, or save as PDF from the print dialog; MusicXML exports keep the key, mode and transposition
+- Chord symbols over the staff: **Suggest chords** listens to the recording under the bars and fills them in, two a bar; click a chord to change it, or above the staff to add one. Typed names are tidied (`Bb-7` → `B♭m7`), transposed for your instrument, and exported to MusicXML as real chord symbols
 
 **Layout**
 - Practice panel (`P`): licks from this song with their latest scores, how the last pass went, a bar for every pass, and the speed trainer

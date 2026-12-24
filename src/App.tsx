@@ -18,6 +18,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { chordSpans, chordsFromChroma, replaceChords, type ChordSymbol } from "./lib/harmony";
 import { PracticePanel } from "./components/PracticePanel";
 import { assess, referenceFor, type Assessment } from "./lib/assess";
 import { passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
@@ -168,6 +169,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [isolate, setIsolate] = useState(0);
   /** The lead sheet's concert key for this song, or null to detect it. */
   const [sheetKey, setSheetKey] = useState<number | null>(null);
+  const [chords, setChords] = useState<ChordSymbol[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
   const [trainerOn, setTrainerOn] = useState(false);
   const [passes, setPasses] = useState(0);
   const trainerOnRef = useRef(false);
@@ -304,6 +307,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setGrid(s.grid ?? []);
       setIsolate(s.isolate ?? 0);
       setSheetKey(s.sheetKey ?? null);
+      setChords(s.chords ?? []);
       await engine.setIsolate(s.isolate ?? 0);
       setSelectedSegment(null);
       setDetect({ kind: "idle" });
@@ -374,8 +378,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
   useEffect(() => {
-    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey });
-  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey]);
+    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey, chords });
+  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey, chords]);
   useEffect(() => void engine.setIsolate(isolate), [isolate]);
 
   // Metronome: one click per beat of the grid, accented on downbeats.
@@ -750,6 +754,25 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setError(String(e));
     }
   }, []);
+  const suggestChords = useCallback(
+    async (from: number, to: number) => {
+      if (!grid.length) return;
+      const spans = chordSpans(grid, from, to, duration);
+      if (!spans.length) return;
+      setSuggesting(true);
+      try {
+        const frames = await engine.chroma(spans);
+        const fresh = chordsFromChroma(spans, frames);
+        setChords((c) => replaceChords(c, from, to, fresh));
+        setNotice(fresh.length ? `Suggested ${fresh.length} ${fresh.length === 1 ? "chord" : "chords"}. Click one to change it.` : "Couldn’t hear clear chords under these bars.");
+      } catch (e) {
+        setError(`Couldn’t suggest chords: ${e}`);
+      } finally {
+        setSuggesting(false);
+      }
+    },
+    [grid, duration],
+  );
   const sheetTitle = clip ? (clip.kind === "lick" ? clip.label : `${meta?.title ?? track?.name ?? ""} (transcription)`) : "";
 
   // ---------- Tempo ----------
@@ -1357,6 +1380,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   instrument={settings.instrument}
                   onInstrument={(instrument) => setSettings((st) => ({ ...st, instrument }))}
                   onExport={(xml, title) => void exportSheet(xml, title)}
+                  chords={chords}
+                  onChordsChange={setChords}
+                  onSuggestChords={(a, b) => void suggestChords(a, b)}
+                  suggesting={suggesting}
                   onResize={(sheetHeight) => setSettings((st) => ({ ...st, sheetHeight }))}
                   onClose={toggleSheet}
                 />
