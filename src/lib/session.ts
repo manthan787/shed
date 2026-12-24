@@ -92,14 +92,44 @@ function read<T>(key: string, fallback: T): T {
 
 const sessionKey = (path: string) => `shed:session:${path}`;
 export const loadSession = (path: string) => read<Session>(sessionKey(path), defaultSession());
-export const saveSession = (path: string, s: Session) => localStorage.setItem(sessionKey(path), JSON.stringify(s));
+/** Called with a song's path whenever its saved work changes (sync listens). */
+export const songChanged = new Set<(path: string) => void>();
+const notify = (path: string) => songChanged.forEach((f) => f(path));
+
+/** When a song's work last changed here, in ms (0 if never). */
+export function sessionUpdatedAt(path: string): number {
+  try {
+    return (JSON.parse(localStorage.getItem(sessionKey(path)) ?? "{}") as { updatedAt?: number }).updatedAt ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Save a song's work. Its change time moves only when something really changed. */
+export function saveSession(path: string, s: Session) {
+  const prevRaw = localStorage.getItem(sessionKey(path));
+  const { updatedAt: prevAt, ...prev } = prevRaw ? (JSON.parse(prevRaw) as Session & { updatedAt?: number }) : ({} as Session & { updatedAt?: number });
+  const { updatedAt: _ignored, ...next } = s as Session & { updatedAt?: number };
+  void _ignored;
+  const changed = JSON.stringify(prev) !== JSON.stringify(next);
+  localStorage.setItem(sessionKey(path), JSON.stringify({ ...next, updatedAt: changed ? Date.now() : (prevAt ?? Date.now()) }));
+  if (changed) notify(path);
+}
+
+/** Write a session that came from the Shed folder, keeping its change time. */
+export function storeSyncedSession(path: string, s: Session, updatedAt: number) {
+  localStorage.setItem(sessionKey(path), JSON.stringify({ ...s, updatedAt }));
+}
 
 const metaKey = (path: string) => `shed:meta:${path}`;
 export function loadMeta(path: string): TrackMeta | null {
   const raw = localStorage.getItem(metaKey(path));
   return raw ? (JSON.parse(raw) as TrackMeta) : null;
 }
-export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
+export const saveMeta = (path: string, m: TrackMeta) => {
+  localStorage.setItem(metaKey(path), JSON.stringify(m));
+  notify(path);
+};
 
 export const loadSettings = (): Settings => {
   const st = read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, click: defaultClick(), recordFrom: "midi", sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0, sidebarWidth: 250, folded: [], instrument: "C" });
@@ -145,6 +175,31 @@ export function touchSong(path: string, duration: number) {
   const prev = songs.find((s) => s.path === path);
   const entry: SongEntry = { path, addedAt: prev?.addedAt ?? now, openedAt: now, duration };
   localStorage.setItem(SONGS, JSON.stringify([entry, ...songs.filter((s) => s.path !== path)]));
+  notify(path);
+}
+
+/** Add or update a song list entry without marking it opened now (for synced songs). */
+export function upsertSong(entry: SongEntry) {
+  const songs = listSongs();
+  const prev = songs.find((s) => s.path === entry.path);
+  const merged: SongEntry = prev
+    ? { ...prev, addedAt: Math.min(prev.addedAt, entry.addedAt), openedAt: Math.max(prev.openedAt, entry.openedAt), duration: entry.duration ?? prev.duration }
+    : entry;
+  const rest = songs.filter((s) => s.path !== entry.path);
+  localStorage.setItem(SONGS, JSON.stringify([...rest, merged].sort((a, b) => b.openedAt - a.openedAt)));
+}
+
+/** A song's audio was found at a new path on this computer: move its work there. */
+export function relinkSong(from: string, to: string) {
+  if (from === to) return;
+  for (const key of [sessionKey, metaKey]) {
+    const raw = localStorage.getItem(key(from));
+    if (raw && !localStorage.getItem(key(to))) localStorage.setItem(key(to), raw);
+  }
+  const songs = listSongs();
+  const prev = songs.find((s) => s.path === from);
+  const rest = songs.filter((s) => s.path !== from && s.path !== to);
+  if (prev) localStorage.setItem(SONGS, JSON.stringify([{ ...prev, path: to }, ...rest]));
 }
 
 /** Take a song off the list. Its session stays, so opening it again restores your work. */

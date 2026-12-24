@@ -26,7 +26,7 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 - **Practise what you transcribed**: open the **Practice** panel (`P`), choose a lick, and Shed cycles it while you play along. Every pass is scored against the lick: notes hit, wrong and missed, how far ahead or behind the beat you were and how steady, and your swing next to the record's. Your notes are coloured by timing over the lick's outline, and a consistent offset can be counted as your setup's latency.
 - **Speed trainer**: start a cycle slow and let Shed raise the speed a step every few passes until you reach your target
 - **Isolate**: bring forward the bass, the melody range or everything but the bass, or cancel what's panned to the centre
-- **Song library**: the home screen lists every song you've worked on with its sections, tempo, takes and licks. Takes, sections, cycles, tempo and settings are **remembered for each song**.
+- **Song library**: the home screen lists every song you've worked on with its sections, tempo, takes and licks. Takes, sections, cycles, tempo and settings are **remembered for each song**, and saved as files in your Shed folder: put it in Google Drive, Dropbox or iCloud to **use Shed on more than one computer**.
 - **Keyboard-first**: press `?` in the app for every shortcut
 - Opens MP3, M4A/AAC, WAV, AIFF, FLAC, OGG and ALAC
 
@@ -111,7 +111,8 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Isolate filter: bass, melody, no bass, no centre
 - [x] Playback assessment from MIDI or a microphone: per-note timing, consistency, swing, latency calibration
 - [x] Signed automatic updates
-- [ ] Sync across computers: keep songs, takes, chords and licks in a folder you choose (Google Drive, Dropbox or iCloud then sync it), with a built-in Google Drive option later
+- [x] Sync across computers through a folder you choose (Google Drive, Dropbox, iCloud)
+- [ ] Built-in Google Drive sign-in, for people who don't run the Drive app
 
 **Next**
 - [x] Lead sheet: chord symbols, piano grand staff, key signatures, transposing instruments, print/PDF

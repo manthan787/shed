@@ -114,6 +114,14 @@ export const engine = {
   print: () => (isTauri() ? invoke<void>("print_page") : Promise.resolve(window.print())),
   setGuide: (notes: TimedNote[] | null) => invoke<void>("set_guide", { notes }),
   libraryLocation: () => invoke<string>("library_location"),
+  /** Song records in the Shed folder (see sync.ts). */
+  songsList: () => invoke<unknown[]>("songs_list"),
+  songSave: (song: unknown) => invoke<void>("song_save", { song }),
+  songDelete: (id: string) => invoke<void>("song_delete", { id }),
+  /** The Shed folder, where licks and songs are saved. */
+  dataLocation: () => invoke<string>("data_location"),
+  setDataLocation: (folder: string) => invoke<string>("set_data_location", { folder }),
+  pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
   libraryList: () => invoke<unknown[]>("library_list"),
   librarySave: (lick: unknown) => invoke<void>("library_save", { lick }),
   libraryDelete: (id: string) => invoke<void>("library_delete", { id }),

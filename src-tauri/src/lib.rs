@@ -424,6 +424,12 @@ pub fn run() {
             library::library_list,
             library::library_save,
             library::library_delete,
+            library::songs_list,
+            library::song_save,
+            library::song_delete,
+            library::data_location,
+            library::set_data_location,
+            library::paths_exist,
             library::export_midi,
             library::save_text_file
         ])

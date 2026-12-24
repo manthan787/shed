@@ -170,6 +170,16 @@ export function installBrowserMock() {
         case "note_on":
         case "note_off":
           return state.position;
+        case "songs_list":
+          return [];
+        case "song_save":
+        case "song_delete":
+          return null;
+        case "data_location":
+        case "set_data_location":
+          return "/Users/you/Music/Shed";
+        case "paths_exist":
+          return ((args as { paths: string[] }).paths ?? []).map(() => true);
         case "start_listening":
           micSince = state.position;
           return null;

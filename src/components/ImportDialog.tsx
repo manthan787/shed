@@ -20,8 +20,8 @@ type Phase =
   | { kind: "downloading"; result: Resolved; percent: number }
   | { kind: "error"; message: string };
 
-export function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported: (r: ImportResult) => void }) {
-  const [url, setUrl] = useState("");
+export function ImportDialog({ onClose, onImported, initialUrl }: { onClose: () => void; onImported: (r: ImportResult) => void; initialUrl?: string }) {
+  const [url, setUrl] = useState(initialUrl ?? "");
   const [status, setStatus] = useState<ImportStatus | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [choice, setChoice] = useState(0);

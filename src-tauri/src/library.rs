@@ -8,28 +8,85 @@ use serde::Deserialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-fn library_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let base = app
-        .path()
+/// Where the chosen Shed folder is remembered (outside it, so it can move).
+fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("folder.json"))
+}
+
+/// The Shed folder: `~/Music/Shed` unless moved (for example into a folder
+/// Google Drive, Dropbox or iCloud syncs). Licks and songs live inside it.
+pub fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Ok(text) = std::fs::read_to_string(config_path(app)?) {
+        if let Some(root) = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v.get("root")?.as_str().map(PathBuf::from))
+        {
+            return Ok(root);
+        }
+    }
+    app.path()
         .audio_dir()
         .map(|d| d.join("Shed"))
         .or_else(|_| app.path().app_data_dir())
-        .map_err(|e| e.to_string())?;
-    let dir = base.join("Licks");
+        .map_err(|e| e.to_string())
+}
+
+fn sub_dir(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    let dir = data_root(app)?.join(name);
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
     Ok(dir)
 }
 
-/// Lick ids become file names, so allow only a safe character set.
-fn lick_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+fn library_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    sub_dir(app, "Licks")
+}
+
+/// Read every JSON file in a folder, skipping ones that don't parse
+/// (half-synced or hand-edited) rather than failing.
+fn read_all(dir: &std::path::Path) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(value) = std::fs::read_to_string(&path)
+            .map_err(|_| ())
+            .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|_| ()))
+        {
+            out.push(value);
+        }
+    }
+    Ok(out)
+}
+
+/// Write atomically so a crash (or a sync client) never sees half a file.
+fn write_json(path: &std::path::Path, value: &Value) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// Ids become file names, so allow only a safe character set.
+fn safe_id(id: &str) -> Result<&str, String> {
     if id.is_empty()
         || !id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err("invalid lick id".into());
+        return Err("invalid id".into());
     }
-    Ok(library_dir(app)?.join(format!("{id}.json")))
+    Ok(id)
+}
+
+fn lick_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    Ok(library_dir(app)?.join(format!(
+        "{}.json",
+        safe_id(id).map_err(|_| "invalid lick id")?
+    )))
 }
 
 #[tauri::command]
@@ -39,24 +96,7 @@ pub fn library_location(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub fn library_list(app: AppHandle) -> Result<Vec<Value>, String> {
-    let dir = library_dir(&app)?;
-    let mut licks = Vec::new();
-    for entry in std::fs::read_dir(&dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-    {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        // Skip unreadable or hand-edited-into-invalid files rather than fail.
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                licks.push(value);
-            }
-        }
-    }
-    Ok(licks)
+    read_all(&library_dir(&app)?)
 }
 
 #[tauri::command]
@@ -65,12 +105,7 @@ pub fn library_save(app: AppHandle, lick: Value) -> Result<(), String> {
         .get("id")
         .and_then(Value::as_str)
         .ok_or("lick has no id")?;
-    let path = lick_path(&app, id)?;
-    let text = serde_json::to_string_pretty(&lick).map_err(|e| e.to_string())?;
-    // Write atomically so a crash never leaves a half-written lick.
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    write_json(&lick_path(&app, id)?, &lick)
 }
 
 #[tauri::command]
@@ -80,6 +115,77 @@ pub fn library_delete(app: AppHandle, id: String) -> Result<(), String> {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+// ---------- Songs and the Shed folder ----------
+
+/// Every song record in the Shed folder (one file per song: its sections,
+/// takes, tempo, chords and where its audio came from).
+#[tauri::command]
+pub fn songs_list(app: AppHandle) -> Result<Vec<Value>, String> {
+    read_all(&sub_dir(&app, "Songs")?)
+}
+
+#[tauri::command]
+pub fn song_save(app: AppHandle, song: Value) -> Result<(), String> {
+    let id = song
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or("song has no id")?;
+    write_json(
+        &sub_dir(&app, "Songs")?.join(format!("{}.json", safe_id(id)?)),
+        &song,
+    )
+}
+
+#[tauri::command]
+pub fn song_delete(app: AppHandle, id: String) -> Result<(), String> {
+    let path = sub_dir(&app, "Songs")?.join(format!("{}.json", safe_id(&id)?));
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn data_location(app: AppHandle) -> Result<String, String> {
+    Ok(data_root(&app)?.to_string_lossy().into_owned())
+}
+
+/// Use `folder` as the Shed folder. Licks and songs already saved are
+/// copied in when the new folder doesn't have them (files there win: it
+/// may be the folder another computer has been syncing).
+#[tauri::command]
+pub fn set_data_location(app: AppHandle, folder: String) -> Result<String, String> {
+    let new_root = PathBuf::from(&folder);
+    let old_root = data_root(&app)?;
+    if new_root != old_root {
+        for sub in ["Licks", "Songs"] {
+            let (from, to) = (old_root.join(sub), new_root.join(sub));
+            std::fs::create_dir_all(&to)
+                .map_err(|e| format!("couldn't create {}: {e}", to.display()))?;
+            if let Ok(entries) = std::fs::read_dir(&from) {
+                for entry in entries.flatten() {
+                    let target = to.join(entry.file_name());
+                    if !target.exists() {
+                        std::fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+        }
+    }
+    let config = serde_json::json!({ "root": new_root.to_string_lossy() });
+    std::fs::write(config_path(&app)?, config.to_string()).map_err(|e| e.to_string())?;
+    Ok(new_root.to_string_lossy().into_owned())
+}
+
+/// Which of these paths exist on this computer (a synced song's audio may not).
+#[tauri::command]
+pub fn paths_exist(paths: Vec<String>) -> Vec<bool> {
+    paths
+        .iter()
+        .map(|p| std::path::Path::new(p).exists())
+        .collect()
 }
 
 #[derive(Deserialize)]

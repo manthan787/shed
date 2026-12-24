@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Use Shed on more than one computer**
+- Songs are now saved as files too, next to your licks in the Shed folder (`~/Music/Shed`). Move that folder into Google Drive, Dropbox or iCloud from the home screen (**Change folder…**), do the same on your other computer, and your sections, takes, tempo, chords and settings follow you. The newest change to a song wins
+- A song synced from another computer whose audio isn't here yet offers to download it again (YouTube and Spotify imports) or to find the file
+
 **Practice**
 - **Record from the microphone**: choose Microphone where your MIDI keyboard's name shows (top right), and Record listens to your instrument instead. Each pass of the cycle becomes a take, scored against the lick like a MIDI take: timing, wrong and missed notes. A note in the wrong octave still counts (pitch tracking can slip an octave), and a note whose pitch isn't clear counts for timing. A level meter shows Shed is hearing you
 

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { isTauri } from "@tauri-apps/api/core";
 
 import { engine, type MidiEvent, type PlaybackEvent, type TimedNote, type Track } from "./lib/engine";
 import { isLick, notesIn, Recorder, relativeTo, spanOf, transposeNotes, type Lick, type Take } from "./lib/licks";
@@ -11,6 +12,7 @@ import {
   loadSettings,
   saveMeta,
   saveSession,
+  relinkSong,
   touchSong,
   saveSettings,
   type TrackMeta,
@@ -19,6 +21,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { pull, startSync } from "./lib/sync";
 import { takesFromHeard } from "./lib/licks";
 import { clickTimes, defaultClick } from "./lib/metronome";
 import { appVersion, checkForUpdate, type AvailableUpdate } from "./lib/updates";
@@ -460,10 +463,76 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (typeof path === "string") loadPath(path);
   }, [loadPath]);
 
+  /** A synced song being downloaded again: its work moves to the new file. */
+  const relinkFrom = useRef<string | null>(null);
+  const [importUrl, setImportUrl] = useState<string | undefined>(undefined);
   const onImported = useCallback(
     (r: ImportResult) => {
       setDialog(null);
+      if (relinkFrom.current) relinkSong(relinkFrom.current, r.path);
+      relinkFrom.current = null;
+      setImportUrl(undefined);
       loadPath(r.path, { title: r.title, artist: r.artist, source: r.source, url: r.url });
+    },
+    [loadPath],
+  );
+
+  // ---------- Sync: songs in the Shed folder ----------
+  const [syncVersion, setSyncVersion] = useState(0);
+  const [dataFolder, setDataFolder] = useState("");
+  const refreshLicks = useCallback(() => {
+    engine.libraryList().then((items) => setLicks(items.filter(isLick))).catch(() => {});
+    engine.libraryLocation().then(setLibraryLocation).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const stop = startSync();
+    if (!isTauri()) return stop;
+    engine.dataLocation().then(setDataFolder).catch(() => {});
+    const syncNow = () =>
+      void pull(currentPath.current)
+        .then((n) => {
+          if (n) setSyncVersion((v) => v + 1);
+        })
+        .catch(() => {});
+    syncNow();
+    // Coming back to the window: pick up what changed on another computer, licks included.
+    const onFocus = () => {
+      syncNow();
+      refreshLicks();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      stop();
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshLicks]);
+  const changeFolder = useCallback(async () => {
+    const folder = await open({ directory: true, multiple: false, title: "Choose a folder for your songs and licks" });
+    if (typeof folder !== "string") return;
+    try {
+      const root = await engine.setDataLocation(folder);
+      setDataFolder(root);
+      refreshLicks();
+      await pull(currentPath.current);
+      setSyncVersion((v) => v + 1);
+      setNotice(`Your songs and licks are now saved in ${root}.`);
+    } catch (e) {
+      setError(`Couldn’t use that folder: ${e}`);
+    }
+  }, [refreshLicks]);
+  /** A synced song's audio isn't on this computer: download it again, or find the file. */
+  const relocate = useCallback(
+    async (path: string, meta: TrackMeta | null) => {
+      if (meta?.url) {
+        relinkFrom.current = path;
+        setImportUrl(meta.url);
+        setDialog("import");
+        return;
+      }
+      const found = await open({ multiple: false, directory: false, title: `Find ${meta?.title ?? path.split(/[\\/]/).pop()}`, filters: [{ name: "Audio", extensions: AUDIO_EXTENSIONS }] });
+      if (typeof found !== "string") return;
+      relinkSong(path, found);
+      loadPath(found);
     },
     [loadPath],
   );
@@ -617,10 +686,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
 
   // ---------- Recording, takes, licks ----------
   semitonesRef.current = semitones;
-  useEffect(() => {
-    engine.libraryList().then((items) => setLicks(items.filter(isLick))).catch(() => {});
-    engine.libraryLocation().then(setLibraryLocation).catch(() => {});
-  }, []);
+  useEffect(() => refreshLicks(), [refreshLicks]);
 
   const selectedLick = licks.find((l) => l.id === selectedLickId) ?? null;
   const take = takes.find((t) => t.id === selectedTake) ?? null;
@@ -1595,7 +1661,17 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
             )}
           </>
         ) : (
-          <Home loading={loading} licks={licks} onOpen={openFile} onImport={() => setDialog("import")} onOpenSong={(p) => loadPath(p)} />
+          <Home
+            loading={loading}
+            licks={licks}
+            onOpen={openFile}
+            onImport={() => setDialog("import")}
+            onOpenSong={(p) => loadPath(p)}
+            version={syncVersion}
+            folder={dataFolder}
+            onChangeFolder={() => void changeFolder()}
+            onRelocate={(p, m) => void relocate(p, m)}
+          />
         )}
       </div>
 
@@ -1639,7 +1715,17 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
           </div>
         </div>
       )}
-      {dialog === "import" && <ImportDialog onClose={() => setDialog(null)} onImported={onImported} />}
+      {dialog === "import" && (
+        <ImportDialog
+          initialUrl={importUrl}
+          onClose={() => {
+            setDialog(null);
+            relinkFrom.current = null;
+            setImportUrl(undefined);
+          }}
+          onImported={onImported}
+        />
+      )}
       {saving && (
         <SaveLickDialog
           notes={saving}

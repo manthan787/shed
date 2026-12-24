@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { engine } from "../lib/engine";
 import { forgetSong, listSongs, loadMeta, loadSession, type SongEntry, type TrackMeta } from "../lib/session";
 import { sigLabel, tempoLabel } from "../lib/grid";
 import { markerColor, type Marker } from "../lib/types";
@@ -12,6 +14,13 @@ interface Props {
   onOpen: () => void;
   onImport: () => void;
   onOpenSong: (path: string) => void;
+  /** Bumped when songs change from outside (synced from another computer). */
+  version: number;
+  /** The Shed folder, where songs and licks are saved. */
+  folder: string;
+  onChangeFolder: () => void;
+  /** A song's audio isn't on this computer: download it again, or find the file. */
+  onRelocate: (path: string, meta: TrackMeta | null) => void;
 }
 
 interface Row {
@@ -45,6 +54,17 @@ const SOURCE: Record<string, string> = { youtube: "YouTube", spotify: "Spotify",
 /** The home screen: every song you've worked on, with what you've done in each. */
 export function Home(props: Props) {
   const [songs, setSongs] = useState(listSongs);
+  useEffect(() => setSongs(listSongs()), [props.version]);
+  /** Songs whose audio isn't on this computer (synced from another one). */
+  const [missing, setMissing] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!isTauri() || songs.length === 0) return;
+    const paths = songs.map((s) => s.path);
+    void engine
+      .pathsExist(paths)
+      .then((ok) => setMissing(new Set(paths.filter((_, i) => !ok[i]))))
+      .catch(() => {});
+  }, [songs]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("recent");
 
@@ -162,24 +182,42 @@ export function Home(props: Props) {
             <span className="num">Opened</span>
           </div>
           {shown.map((r) => (
-            <SongRow key={r.entry.path} row={r} onOpen={() => props.onOpenSong(r.entry.path)} onForget={() => forget(r.entry.path)} />
+            <SongRow
+              key={r.entry.path}
+              row={r}
+              missing={missing.has(r.entry.path)}
+              onOpen={() => (missing.has(r.entry.path) ? props.onRelocate(r.entry.path, r.meta) : props.onOpenSong(r.entry.path))}
+              onForget={() => forget(r.entry.path)}
+            />
           ))}
           {shown.length === 0 && <p className="song-none">No songs match “{query}”.</p>}
         </div>
+
+        <footer className="home-folder">
+          <span>
+            Your songs and licks are saved in {props.folder ? <code title={props.folder}>{props.folder}</code> : "your Shed folder"}. To use Shed on more than one computer, move it
+            into a folder Google Drive, Dropbox or iCloud syncs.
+          </span>
+          <button onClick={props.onChangeFolder}>Change folder…</button>
+        </footer>
       </div>
     </div>
   );
 }
 
-function SongRow({ row, onOpen, onForget }: { row: Row; onOpen: () => void; onForget: () => void }) {
+function SongRow({ row, missing, onOpen, onForget }: { row: Row; missing: boolean; onOpen: () => void; onForget: () => void }) {
   const { entry, meta, markers } = row;
   const dur = entry.duration;
   const work = [row.takes ? `${row.takes} ${row.takes === 1 ? "take" : "takes"}` : "", row.licks ? `${row.licks} ${row.licks === 1 ? "lick" : "licks"}` : ""]
     .filter(Boolean)
     .join(", ");
   return (
-    <div className="song-row" role="listitem">
-      <button className="song-open" onClick={onOpen} title={entry.path}>
+    <div className={`song-row ${missing ? "missing" : ""}`} role="listitem">
+      <button
+        className="song-open"
+        onClick={onOpen}
+        title={missing ? `The audio isn’t on this computer. ${meta?.url ? "Click to download it again." : "Click to find the file."}` : entry.path}
+      >
         <span className="song-title">
           <strong>{row.title}</strong>
           <small>
@@ -209,7 +247,7 @@ function SongRow({ row, onOpen, onForget }: { row: Row; onOpen: () => void; onFo
         </span>
         <span className="song-work">{work || <em>Nothing yet</em>}</span>
         <span className="num">{dur ? formatTime(dur, false) : ""}</span>
-        <span className="num dim">{openedLabel(entry.openedAt)}</span>
+        <span className="num dim">{missing ? <span className="song-missing">{meta?.url ? "Download again" : "Find file"}</span> : openedLabel(entry.openedAt)}</span>
       </button>
       <button className="song-forget" onClick={onForget} title="Remove from this list. Your work on it is kept." aria-label={`Remove ${row.title} from the list`}>
         ×
