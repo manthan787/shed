@@ -11,7 +11,7 @@ async function start() {
   if (import.meta.env.DEV && !isTauri()) {
     const mock = await import("./lib/browserMock");
     mock.installBrowserMock();
-    if (params.has("demo")) demoPath = mock.seedDemo();
+    if (params.has("demo")) demoPath = mock.seedDemo({ takes: params.has("takes") });
     if (params.has("songs")) mock.seedSongs();
     if (params.has("chord")) mock.holdDemoChord();
   }
@@ -19,7 +19,7 @@ async function start() {
     <StrictMode>
       <App
         initialPath={demoPath}
-        preview={import.meta.env.DEV ? { library: params.has("library"), view: params.get("view") ?? undefined, lick: params.get("lick") ?? undefined, sheet: params.has("sheet") } : undefined}
+        preview={import.meta.env.DEV ? { library: params.has("library"), view: params.get("view") ?? undefined, lick: params.get("lick") ?? undefined, sheet: params.has("sheet"), clipActive: params.has("active") } : undefined}
       />
     </StrictMode>,
   );

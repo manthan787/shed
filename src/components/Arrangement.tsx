@@ -26,10 +26,12 @@ export type LaneHit =
   | { kind: "marker"; marker: Marker }
   | { kind: "lane"; time: number }
   | { kind: "tempo"; time: number; segment: TempoSegment | null }
-  | { kind: "beat"; time: number };
+  | { kind: "beat"; time: number }
+  | { kind: "clip"; id: string };
 
 /** What the MIDI track shows: a take, a saved lick, or notes being recorded. */
 export interface MidiClip {
+  id: string;
   label: string;
   notes: TimedNote[];
   /** Region box to draw; defaults to the notes' span. */
@@ -60,7 +62,12 @@ interface Props {
   markers: Marker[];
   selectedMarker: string | null;
   editingMarker: string | null;
-  clip: MidiClip | null;
+  /** Every clip on the MIDI track; the selected one draws on top. */
+  clips: MidiClip[];
+  selectedClip: string | null;
+  /** The selected clip is selected for editing (outlined; Delete removes it). */
+  clipActive: boolean;
+  onSelectClip: (id: string | null) => void;
   lickBoxes: LickBox[];
   recording: boolean;
   onSelectLick: (id: string) => void;
@@ -120,6 +127,15 @@ export function clipRegion(clip: MidiClip): Region {
   const e = Math.max(...clip.notes.map((n) => n.end));
   const pad = Math.max(0.1, (e - s) * 0.05);
   return { start: s - pad, end: e + pad };
+}
+
+/** Where a clip is drawn: its region, or its notes (growing with the playhead while recording). */
+function clipSpan(clip: MidiClip, position: number): Region {
+  if (clip.region) return clip.region;
+  return {
+    start: Math.min(...clip.notes.map((n) => n.start), clip.kind === "live" ? position : Infinity) - 0.1,
+    end: Math.max(...clip.notes.map((n) => n.end), clip.kind === "live" ? position : -Infinity) + 0.1,
+  };
 }
 
 export function Arrangement(props: Props) {
@@ -430,16 +446,19 @@ export function Arrangement(props: Props) {
       ctx.font = `500 10.5px ${font}`;
       ctx.fillText(box.title, x0 + 6, mTop + mH - 9);
     }
-    const clip = props.clip;
-    if (clip && (clip.notes.length > 0 || clip.kind === "live")) {
-      const span = clip.region ?? {
-        start: Math.min(...clip.notes.map((n) => n.start), position) - 0.1,
-        end: Math.max(...clip.notes.map((n) => n.end), clip.kind === "live" ? position : 0) + 0.1,
-      };
+    const ordered = [...props.clips.filter((k) => k.id !== props.selectedClip), ...props.clips.filter((k) => k.id === props.selectedClip)];
+    for (const clip of ordered) {
+      if (clip.notes.length === 0 && clip.kind !== "live") continue;
+      const span = clipSpan(clip, position);
+      const selected = clip.id === props.selectedClip;
+      // Other takes sit behind the selected one, dimmed.
+      const dim = !selected && props.selectedClip !== null;
       const x0 = tToX(span.start);
       const x1 = tToX(span.end);
       const mhead = 16;
+      if (Math.max(x1, x0 + 72) < 0 || x0 > w) continue;
       ctx.save();
+      ctx.globalAlpha = dim ? 0.4 : 1;
       roundRect(ctx, x0, mTop, Math.max(72, x1 - x0), mH, 4);
       ctx.clip();
       ctx.fillStyle = clip.kind === "live" ? "rgba(255,69,58,0.14)" : c.midiRegion;
@@ -473,11 +492,11 @@ export function Arrangement(props: Props) {
           if (nx1 < 0 || nx0 > w) continue;
           const ny = yOfPitch(n.pitch);
           const nh = Math.max(5, rowH - 1);
-          ctx.globalAlpha = 0.72 + 0.28 * (n.velocity / 127);
+          ctx.globalAlpha = (dim ? 0.4 : 1) * (0.72 + 0.28 * (n.velocity / 127));
           roundRect(ctx, nx0, ny, nx1 - nx0, nh, Math.min(2, nh / 2));
           ctx.fillStyle = c.midiNote;
           ctx.fill();
-          ctx.globalAlpha = 1;
+          ctx.globalAlpha = dim ? 0.4 : 1;
           if (nx1 - nx0 > 5) {
             ctx.strokeStyle = "rgba(10,30,16,0.55)";
             ctx.lineWidth = 1;
@@ -491,6 +510,13 @@ export function Arrangement(props: Props) {
         ctx.fillText(noteName(lo), Math.max(x0, 0) + 4, yOfPitch(lo) + rowH / 2);
       }
       ctx.restore();
+      if (selected && props.clipActive && clip.kind !== "live") {
+        roundRect(ctx, x0 - 1, mTop - 1, Math.max(72, x1 - x0) + 2, mH + 2, 5);
+        ctx.strokeStyle = "#f5f6f8";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
     }
 
     // Section boundaries through the track.
@@ -569,7 +595,7 @@ export function Arrangement(props: Props) {
       ctx.closePath();
       ctx.fill();
     }
-  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clip, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment]);
+  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clips, props.selectedClip, props.clipActive, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment]);
 
   // ---------- Zoom / pan ----------
   useEffect(() => {
@@ -631,6 +657,17 @@ export function Arrangement(props: Props) {
     return best;
   };
 
+  /** The clip under x on the MIDI track, the selected one first. */
+  const clipAt = (x: number): MidiClip | null => {
+    const order = [...props.clips.filter((k) => k.id === props.selectedClip), ...[...props.clips].reverse().filter((k) => k.id !== props.selectedClip)];
+    for (const k of order) {
+      if (k.notes.length === 0) continue;
+      const r = clipSpan(k, position);
+      const x0 = tToX(r.start);
+      if (x >= x0 - 2 && x <= Math.max(tToX(r.end), x0 + 72) + 2) return k;
+    }
+    return null;
+  };
   const midiTop = () => TOP + (size.h - TOP) - Math.round(Math.max(MIDI_MIN_H, (size.h - TOP) * MIDI_SHARE));
   const chipAt = (x: number) => chips.current.find((c) => x >= c.x0 && x <= c.x1) ?? null;
   const segmentAtTime = (t: number) => {
@@ -649,6 +686,16 @@ export function Arrangement(props: Props) {
     const { x, y } = local(e);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const t = xToT(x);
+    const hitClip = y >= midiTop() ? clipAt(x) : null;
+    if (hitClip) {
+      // Clicking a clip selects it, like a region in a DAW; the playhead stays.
+      props.onMarkerSelect(null);
+      props.onSelectSegment(null);
+      props.onSelectClip(hitClip.id);
+      drag.current = null;
+      return;
+    }
+    props.onSelectClip(null);
     if (y < MARKER_H) {
       const m = markerAt(x);
       props.onMarkerSelect(m?.id ?? null);
@@ -692,7 +739,8 @@ export function Arrangement(props: Props) {
       else if (y < TOP) {
         const part = loopPart(x);
         setCursor(part === "start" || part === "end" ? "ew-resize" : part === "body" ? "grab" : "text");
-      } else setCursor("text");
+      } else if (y >= midiTop() && clipAt(x)) setCursor("pointer");
+      else setCursor("text");
       return;
     }
     const t = xToT(x);
@@ -761,9 +809,9 @@ export function Arrangement(props: Props) {
     } else if (y < RULER_Y) {
       const chip = chipAt(x);
       if (chip) props.onEditSegment(chip.id);
-    } else if (y >= midiTop() && props.clip && props.clip.notes.length) {
-      const r = clipRegion(props.clip);
-      if (x >= tToX(r.start) - 4 && x <= Math.max(tToX(r.end), tToX(r.start) + 72)) props.onZoomTo(r);
+    } else if (y >= midiTop()) {
+      const k = clipAt(x);
+      if (k) props.onZoomTo(clipRegion(k));
     }
   };
 
@@ -777,6 +825,14 @@ export function Arrangement(props: Props) {
       if (seg) props.onSelectSegment(seg.id);
       props.onContextMenu(e.clientX, e.clientY, { kind: "tempo", time: t, segment: seg });
       return;
+    }
+    if (y >= midiTop()) {
+      const k = clipAt(x);
+      if (k && k.kind !== "live") {
+        props.onSelectClip(k.id);
+        props.onContextMenu(e.clientX, e.clientY, { kind: "clip", id: k.id });
+        return;
+      }
     }
     if (y >= RULER_Y) {
       if (segmentAtTime(t)) props.onContextMenu(e.clientX, e.clientY, { kind: "beat", time: t });

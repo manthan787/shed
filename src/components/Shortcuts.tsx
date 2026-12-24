@@ -28,6 +28,8 @@ const GROUPS: [string, [string, string][]][] = [
     ["⌘= ⌘− ⌘0", "Zoom in, out, whole song"],
     ["Z", "Zoom to the cycle, selected section or take"],
     ["Double-click a MIDI clip", "Zoom to it"],
+    ["Click a MIDI clip, then ⌫", "Delete the take"],
+    ["⌘Z", "Undo a delete"],
     ["⌥ scroll", "Waveform height"],
     ["Scroll", "Move along the song"],
     ["⌘B", "Show or hide the lick library"],

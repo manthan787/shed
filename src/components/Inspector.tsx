@@ -27,6 +27,7 @@ interface Props {
   onSelectTake: (id: string) => void;
   onSaveTake: () => void;
   onClearTakes: () => void;
+  onDeleteTake: (id: string) => void;
   onToggleGuide: () => void;
   onExportLick: (l: Lick) => void;
   onCloseLick: () => void;
@@ -161,6 +162,9 @@ function NotesSection(p: Props) {
                     {t.notes.length} notes{t.speed !== 1 ? `, ${Math.round(t.speed * 100)}%` : ""}
                   </span>
                 </label>
+                <button className="take-delete" onClick={() => p.onDeleteTake(t.id)} title={`Delete Take ${t.index}`} aria-label={`Delete Take ${t.index}`}>
+                  ×
+                </button>
               </li>
             ))}
           </ul>

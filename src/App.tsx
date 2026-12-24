@@ -60,6 +60,8 @@ interface Preview {
   view?: string;
   lick?: string;
   sheet?: boolean;
+  /** Select the current take for editing (outlined). */
+  clipActive?: boolean;
 }
 
 export default function App({ initialPath, preview }: { initialPath?: string; preview?: Preview }) {
@@ -69,6 +71,13 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [error, setError] = useState<string | null>(null);
   /** A short, self-dismissing hint (not an error). */
   const [notice, setNotice] = useState<string | null>(null);
+  /** The last delete, offered back for a few seconds (toast button or ⌘Z). */
+  const [undo, setUndo] = useState<{ text: string; restore: () => void } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const id = window.setTimeout(() => setUndo(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [undo]);
   useEffect(() => {
     if (!notice) return;
     const id = window.setTimeout(() => setNotice(null), 2600);
@@ -113,6 +122,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   recordingRef.current = recording;
   const [takes, setTakes] = useState<Take[]>([]);
   const [selectedTake, setSelectedTake] = useState<string | null>(null);
+  /** The selected MIDI clip is selected for editing: outlined, and Delete removes it. */
+  const [clipActive, setClipActive] = useState(false);
   const [liveTick, setLiveTick] = useState(0);
   const [licks, setLicks] = useState<Lick[]>([]);
   const [selectedLickId, setSelectedLickId] = useState<string | null>(null);
@@ -127,7 +138,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       // Store notes in the recording's key, whatever transposition you heard.
       const normalised = transposeNotes(notes, -semitonesRef.current);
       const id = crypto.randomUUID();
-      setTakes((ts) => [...ts, { id, index: ts.length + 1, notes: normalised, speed: speedRef.current }]);
+      setTakes((ts) => [...ts, { id, index: Math.max(0, ...ts.map((t) => t.index)) + 1, notes: normalised, speed: speedRef.current }]);
       setSelectedTake(id);
     });
   }
@@ -256,6 +267,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       const takes = s.takes ?? [];
       setTakes(takes);
       setSelectedTake(takes.some((t) => t.id === s.selectedTake) ? s.selectedTake : null);
+      setClipActive(false);
+      setUndo(null);
       setAmpZoom(1);
       setGuideOn(false);
       setLoop(s.loop);
@@ -452,13 +465,14 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   }, [loop, loopEnabled]);
 
   // The notes shown on the MIDI track and played by "Hear notes".
+  const takeClips: MidiClip[] = takes.map((t) => ({ id: t.id, kind: "take", label: `Take ${t.index}`, notes: t.notes }));
   const clip: MidiClip | null = recording
-    ? { kind: "live", label: "Recording", notes: transposeNotes(recorder.current!.snapshot(), -semitones) }
+    ? { id: "live", kind: "live", label: "Recording", notes: transposeNotes(recorder.current!.snapshot(), -semitones) }
     : lickHere
-      ? { kind: "lick", label: lickHere.title, notes: lickHere.notes, region: lickHere.region }
-      : take
-        ? { kind: "take", label: `Take ${take.index}`, notes: take.notes }
-        : null;
+      ? { id: lickHere.id, kind: "lick", label: lickHere.title, notes: lickHere.notes, region: lickHere.region }
+      : (takeClips.find((k) => k.id === take?.id) ?? null);
+  // Every take is on the track; a lick or a recording in progress joins them on top.
+  const clips: MidiClip[] = clip && clip.kind !== "take" ? [...takeClips, clip] : takeClips;
   void liveTick;
 
   useEffect(() => {
@@ -526,6 +540,56 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     setSelectedLickId((s) => (s === l.id ? null : s));
   }, []);
 
+  const deleteTakes = useCallback(
+    (ids: string[]) => {
+      const before = takes;
+      const prevSelected = selectedTake;
+      const gone = before.filter((t) => ids.includes(t.id));
+      if (gone.length === 0) return;
+      const rest = before.filter((t) => !ids.includes(t.id));
+      setTakes(rest);
+      if (prevSelected && ids.includes(prevSelected)) {
+        // Select the neighbour, as a DAW does after deleting a region.
+        const i = before.findIndex((t) => t.id === prevSelected);
+        setSelectedTake((rest[Math.min(i, rest.length - 1)] ?? null)?.id ?? null);
+      }
+      setClipActive(false);
+      setUndo({
+        text: gone.length === 1 ? `Deleted Take ${gone[0].index}.` : `Deleted ${gone.length} takes.`,
+        restore: () => {
+          setTakes(before);
+          setSelectedTake(prevSelected);
+        },
+      });
+    },
+    [takes, selectedTake],
+  );
+
+  /** Delete the selected clip: a take goes (undoably); a lick asks first. */
+  const deleteClip = useCallback(
+    (id: string) => {
+      if (takes.some((t) => t.id === id)) deleteTakes([id]);
+      else {
+        const l = licks.find((x) => x.id === id);
+        if (l) void deleteLick(l);
+      }
+    },
+    [takes, licks, deleteTakes, deleteLick],
+  );
+
+  const selectClip = useCallback(
+    (id: string | null) => {
+      if (!id) return setClipActive(false);
+      if (takes.some((t) => t.id === id)) {
+        setSelectedTake(id);
+        setSelectedLickId(null);
+      }
+      setSelectedMarker(null);
+      setClipActive(true);
+    },
+    [takes],
+  );
+
   const pendingLick = useRef<Lick | null>(null);
   const focusLick = useCallback((l: Lick) => {
     setSelectedLickId(l.id);
@@ -565,6 +629,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     previewApplied.current = true;
     if (preview.library) setLibraryOpen(true);
     if (preview.sheet) setSettings((st) => ({ ...st, sheetOpen: true }));
+    if (preview.clipActive) setClipActive(true);
     const l = licks.find((x) => x.id === preview.lick);
     if (l) focusLick(l);
     if (preview.view) {
@@ -770,6 +835,21 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         });
         return;
       }
+      if (hit.kind === "clip") {
+        const t = takes.find((x) => x.id === hit.id);
+        const r = clips.find((k) => k.id === hit.id);
+        setMenu({
+          x,
+          y,
+          items: [
+            ...(t ? [{ label: "Save as lick…", onSelect: startSaveTake }] : []),
+            ...(r && r.notes.length ? [{ label: t ? "Zoom to take" : "Zoom to lick", shortcut: "Z", onSelect: () => zoomToRegion(clipRegion(r)) }] : []),
+            "separator",
+            { label: t ? "Delete take" : "Delete lick…", shortcut: "⌫", danger: true, onSelect: () => deleteClip(hit.id) },
+          ].filter(Boolean) as MenuItem[],
+        });
+        return;
+      }
       if (hit.kind === "beat") {
         setMenu({
           x,
@@ -798,7 +878,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         ],
       });
     },
-    [markers, addMarker, loopSection, seek, updateMarker, deleteMarker, addTempoChange, sectionTempo, grid.length, duration],
+    [markers, addMarker, loopSection, seek, updateMarker, deleteMarker, addTempoChange, sectionTempo, grid.length, duration, takes, clips, startSaveTake, zoomToRegion, deleteClip],
   );
 
   // ---------- Keyboard ----------
@@ -820,7 +900,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         else if (key === "=" || key === "+") zoomBy(0.5);
         else if (key === "-") zoomBy(2);
         else if (key === "0") zoomFit();
-        else return;
+        else if (key === "z" && !e.shiftKey && undo) {
+          undo.restore();
+          setUndo(null);
+        } else return;
         e.preventDefault();
         return;
       }
@@ -926,11 +1009,13 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
           break;
         case "Backspace":
         case "Delete":
-          if (selectedMarker) deleteMarker(selectedMarker);
+          if (clipActive && clip && clip.kind !== "live") deleteClip(clip.id);
+          else if (selectedMarker) deleteMarker(selectedMarker);
           else handled = false;
           break;
         case "Escape":
           setSelectedMarker(null);
+          setClipActive(false);
           break;
         default:
           if (/^[1-9]$/.test(e.key) && markers[Number(e.key) - 1]) {
@@ -956,7 +1041,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote]);
+  }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote, clipActive, clip, deleteClip, undo]);
 
   // Leaving musical typing releases any notes still down.
   useEffect(() => {
@@ -1003,7 +1088,20 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
           {error}
         </div>
       )}
-      {notice && !error && (
+      {undo && !error && (
+        <div className="toast info undo" role="status">
+          {undo.text}
+          <button
+            onClick={() => {
+              undo.restore();
+              setUndo(null);
+            }}
+          >
+            Undo <kbd>⌘Z</kbd>
+          </button>
+        </div>
+      )}
+      {notice && !error && !undo && (
         <div className="toast info" role="status" onClick={() => setNotice(null)}>
           {notice}
         </div>
@@ -1036,10 +1134,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 setSelectedLickId(null);
               }}
               onSaveTake={startSaveTake}
-              onClearTakes={() => {
-                setTakes([]);
-                setSelectedTake(null);
-              }}
+              onClearTakes={() => deleteTakes(takes.map((t) => t.id))}
+              onDeleteTake={(id) => deleteTakes([id])}
               onToggleGuide={() => setGuideOn((g) => !g)}
               onExportLick={exportLick}
               onCloseLick={() => setSelectedLickId(null)}
@@ -1110,7 +1206,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onEditSegment={editSegment}
                 onSegmentMove={(id, start) => setGrid((g) => updateSegment(g, id, { start }))}
                 onZoomTo={zoomToRegion}
-                clip={clip}
+                clips={clips}
+                selectedClip={clip?.id ?? null}
+                clipActive={clipActive}
+                onSelectClip={selectClip}
                 lickBoxes={lickBoxes}
                 recording={recording}
                 onSelectLick={(id) => {

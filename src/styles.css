@@ -1240,6 +1240,35 @@ button.icon-only {
   margin: 0;
   accent-color: #5fbf7d;
 }
+.takes li {
+  position: relative;
+}
+.takes li label {
+  padding-right: 28px;
+}
+.take-delete {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--text-faint);
+  font-size: 14px;
+  opacity: 0;
+}
+.takes li:hover .take-delete,
+.take-delete:focus-visible {
+  opacity: 1;
+}
+.take-delete:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--g3);
+}
 .btn-row {
   display: flex;
   gap: 6px;
@@ -1471,6 +1500,20 @@ button.icon-only {
   background: rgba(46, 48, 53, 0.96);
   border-color: var(--line);
   color: var(--text);
+}
+.toast.undo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 6px 6px 14px;
+}
+.toast.undo button {
+  padding: 3px 10px;
+}
+.toast.undo kbd {
+  font: inherit;
+  color: var(--text-faint);
+  font-size: 11px;
 }
 
 /* ---------- Tempo ---------- */

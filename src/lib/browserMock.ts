@@ -211,7 +211,7 @@ export function holdDemoChord() {
 }
 
 /** Seed a demo session so the preview shows markers, a loop and a tempo map. */
-export function seedDemo(opts: { grid?: boolean } = {}): string {
+export function seedDemo(opts: { grid?: boolean; takes?: boolean } = {}): string {
   const key = `shed:session:${DEMO_PATH}`;
   if (!localStorage.getItem(key)) {
     const m = (time: number, label: string) => ({ id: crypto.randomUUID(), time, label });
@@ -234,6 +234,23 @@ export function seedDemo(opts: { grid?: boolean } = {}): string {
               ],
       }),
     );
+  }
+  if (opts.takes) {
+    // Three takes over the head: two passes of the same phrase and one later.
+    const s = JSON.parse(localStorage.getItem(key)!);
+    const beat = 60 / 112;
+    const bar = (b: number) => 9.4 + (b - 1) * 4 * beat;
+    const phrase = (start: number, shift: number) =>
+      [62, 65, 69, 72, 71, 69, 67, 65, 64, 62].map((p, i) => ({ pitch: p + shift, start: start + i * beat * 0.5 + (i % 2 ? 0.06 : 0), end: start + i * beat * 0.5 + beat * 0.4, velocity: 70 + ((i * 13) % 50) }));
+    s.takes = [
+      { id: "t1", index: 1, notes: phrase(bar(2), 0), speed: 0.75 },
+      { id: "t2", index: 2, notes: phrase(bar(2), 2), speed: 0.75 },
+      { id: "t3", index: 3, notes: phrase(bar(5), -3), speed: 0.75 },
+    ];
+    s.selectedTake = "t2";
+    s.loop = null;
+    s.loopEnabled = false;
+    localStorage.setItem(key, JSON.stringify(s));
   }
   return DEMO_PATH;
 }

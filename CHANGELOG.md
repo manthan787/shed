@@ -5,6 +5,7 @@
 - Takes are saved with the song, so they're there when you come back
 - Home screen lists every song you've worked on: sections to scale, tempo, takes and licks, when you last opened it; search and sort
 - Songs button to get back to the list from a song
+- Every take shows on the MIDI track; click one to select it, then Delete or Backspace removes it (right-click for a menu). Undo from the toast or with ⌘Z
 
 ## v0.2.0: tempo and the lead sheet
 
