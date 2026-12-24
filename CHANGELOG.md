@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Sections**
+- A **+ Section** button in the section strip (or M). With a cycle dragged in the ruler, it becomes **Make cycle a section**, which adds the boundaries and lets you name it
+- Cycle any section any time: the ⟳ button on the selected section, or Shift+1–9. While a section is cycling, clicking another moves the cycle to it; Shift-click cycles from the selected section through the one you click
+
 **Use Shed on more than one computer**
 - Songs are now saved as files too, next to your licks in the Shed folder (`~/Music/Shed`). Move that folder into Google Drive, Dropbox or iCloud from the home screen (**Change folder…**), do the same on your other computer, and your sections, takes, tempo, chords and settings follow you. The newest change to a song wins
 - A song synced from another computer whose audio isn't here yet offers to download it again (YouTube and Spotify imports) or to find the file

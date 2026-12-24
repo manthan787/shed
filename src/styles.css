@@ -2578,3 +2578,43 @@ button.link.danger:hover {
 .key-grid .now {
   border-color: var(--accent);
 }
+
+/* Add a section: in the section strip's top right corner. */
+.arrangement .add-section {
+  position: absolute;
+  top: 3px;
+  right: 8px;
+  z-index: 2;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 5px;
+  background: var(--g2, rgba(255, 255, 255, 0.08));
+  color: var(--text-dim);
+  border: 1px solid var(--line);
+}
+.arrangement .add-section:hover {
+  color: var(--text);
+}
+.arrangement .add-section.strong {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+.arrangement .section-cycle {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  width: 20px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  border-radius: 4px;
+  border: 0;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+.arrangement .section-cycle.on {
+  background: #f2c94c;
+  color: #1a1a1a;
+}

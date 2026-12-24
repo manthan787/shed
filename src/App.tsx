@@ -695,6 +695,55 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     [markers, duration, seek],
   );
 
+  /** Cycle from one section through another (either order). */
+  const loopSections = useCallback(
+    (a: string, b: string) => {
+      const ia = markers.findIndex((m) => m.id === a);
+      const ib = markers.findIndex((m) => m.id === b);
+      if (ia < 0 || ib < 0) return;
+      const [i0, i1] = ia <= ib ? [ia, ib] : [ib, ia];
+      const start = markers[i0].time;
+      setLoop({ start, end: markers[i1 + 1]?.time ?? duration });
+      setLoopEnabled(true);
+      seek(start);
+    },
+    [markers, duration, seek],
+  );
+
+  /**
+   * Clicking a section: Shift extends the cycle across sections; while a
+   * section is cycling, clicking another moves the cycle to it.
+   */
+  const clickSection = useCallback(
+    (id: string, shift: boolean) => {
+      const anchor = selectedMarker;
+      if (shift && anchor && anchor !== id) {
+        loopSections(anchor, id);
+        return;
+      }
+      setSelectedMarker(id);
+      const i = markers.findIndex((m) => m.id === id);
+      const onBoundary = (t: number) => markers.some((m) => Math.abs(m.time - t) < 0.02) || Math.abs(duration - t) < 0.02;
+      const cyclingASection = !!loop && loopEnabled && onBoundary(loop.start) && onBoundary(loop.end);
+      if (cyclingASection && i >= 0) loopSection(id);
+      else if (i >= 0) seek(markers[i].time);
+    },
+    [selectedMarker, markers, loop, loopEnabled, duration, loopSection, loopSections, seek],
+  );
+
+  /** Turn the cycle into a section: boundaries at its start and end, then name it. */
+  const sectionFromCycle = useCallback(() => {
+    if (!loop || !track) return;
+    const near = (t: number) => markers.find((m) => Math.abs(m.time - t) < 0.05);
+    const added: Marker[] = [];
+    const startMarker = near(loop.start) ?? { id: crypto.randomUUID(), time: loop.start, label: "" };
+    if (!near(loop.start)) added.push(startMarker);
+    if (loop.end < duration - 0.05 && !near(loop.end)) added.push({ id: crypto.randomUUID(), time: loop.end, label: "" });
+    if (added.length) setMarkers((ms) => [...ms, ...added].sort((a, b) => a.time - b.time));
+    setSelectedMarker(startMarker.id);
+    setEditingMarker(startMarker.id);
+  }, [loop, track, markers, duration]);
+
   const toggleLoop = useCallback(() => {
     if (!loop) return;
     const enabling = !loopEnabled;
@@ -1397,11 +1446,18 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
           setSelectedMarker(null);
           setClipActive(false);
           break;
-        default:
-          if (/^[1-9]$/.test(e.key) && markers[Number(e.key) - 1]) {
-            seek(markers[Number(e.key) - 1].time);
-            setSelectedMarker(markers[Number(e.key) - 1].id);
+        default: {
+          // 1–9 jumps to a section; Shift+1–9 cycles it.
+          const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+          const m = digit ? markers[Number(digit) - 1] : undefined;
+          if (m && e.shiftKey) {
+            loopSection(m.id);
+            setSelectedMarker(m.id);
+          } else if (m) {
+            seek(m.time);
+            setSelectedMarker(m.id);
           } else handled = false;
+        }
       }
       if (handled) {
         e.preventDefault();
@@ -1421,7 +1477,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote, clipActive, clip, deleteClip, undo, togglePractice]);
+  }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, loopSection, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote, clipActive, clip, deleteClip, undo, togglePractice]);
 
   // Leaving musical typing releases any notes still down.
   useEffect(() => {
@@ -1582,6 +1638,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               )}
               <Arrangement
                 name={meta?.title ?? track.name}
+                onAddMarker={() => addMarker()}
+                onSectionFromCycle={sectionFromCycle}
+                onSectionClick={clickSection}
+                onLoopSection={loopSection}
                 peaks={track.peaks}
                 rms={track.rms}
                 ampZoom={ampZoom}

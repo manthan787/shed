@@ -64,6 +64,13 @@ export interface LickBox {
 
 interface Props {
   name: string;
+  /** Add a section at the playhead. */
+  onAddMarker: () => void;
+  /** Turn the cycle into a section. */
+  onSectionFromCycle: () => void;
+  /** A click on a section (Shift: cycle from the selected one through this one). */
+  onSectionClick: (id: string, shift: boolean) => void;
+  onLoopSection: (id: string) => void;
   peaks: number[];
   rms: number[];
   /** Vertical (amplitude) zoom factor. */
@@ -110,7 +117,7 @@ type Drag =
   | { kind: "select"; anchor: number }
   | { kind: "edge"; edge: "start" | "end" }
   | { kind: "moveLoop"; offset: number; length: number }
-  | { kind: "marker"; id: string; offset: number; x: number; moved: boolean }
+  | { kind: "marker"; id: string; offset: number; x: number; moved: boolean; shift: boolean }
   | { kind: "segment"; id: string; offset: number; x: number; moved: boolean };
 
 /** Ruler label with enough precision for the tick spacing. */
@@ -728,8 +735,9 @@ export function Arrangement(props: Props) {
     props.onSelectClip(null);
     if (y < MARKER_H) {
       const m = markerAt(x);
-      props.onMarkerSelect(m?.id ?? null);
-      if (m) drag.current = { kind: "marker", id: m.id, offset: t - m.time, x, moved: false };
+      if (!m) props.onMarkerSelect(null);
+      else if (!e.shiftKey) props.onMarkerSelect(m.id);
+      if (m) drag.current = { kind: "marker", id: m.id, offset: t - m.time, x, moved: false, shift: e.shiftKey };
       return;
     }
     props.onMarkerSelect(null);
@@ -825,10 +833,7 @@ export function Arrangement(props: Props) {
     const d = drag.current;
     drag.current = null;
     if (d?.kind === "pending") props.onSeek(d.t);
-    if (d?.kind === "marker" && !d.moved) {
-      const m = markers.find((mm) => mm.id === d.id);
-      if (m) props.onSeek(m.time);
-    }
+    if (d?.kind === "marker" && !d.moved) props.onSectionClick(d.id, d.shift);
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
@@ -888,6 +893,40 @@ export function Arrangement(props: Props) {
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
       />
+      {(() => {
+        // The cycle as a section, unless it already is one.
+        const on = (t: number) => markers.some((m) => Math.abs(m.time - t) < 0.05) || Math.abs(duration - t) < 0.05;
+        const cycleIsNew = loop && !(on(loop.start) && on(loop.end));
+        return cycleIsNew ? (
+          <button className="add-section strong" style={{ height: MARKER_H - 6 }} onClick={props.onSectionFromCycle} title="Make the cycle a section, and name it">
+            + Make cycle a section
+          </button>
+        ) : (
+          <button className="add-section" style={{ height: MARKER_H - 6 }} onClick={props.onAddMarker} title="Add a section at the playhead (M). Or drag a cycle in the ruler, then make it a section.">
+            + Section
+          </button>
+        );
+      })()}
+      {(() => {
+        // A cycle button on the selected section.
+        const i = markers.findIndex((m) => m.id === props.selectedMarker);
+        if (i < 0 || editingMarker) return null;
+        const x0 = Math.max(0, tToX(markers[i].time));
+        const x1 = Math.min(size.w, tToX(sectionEnd(i)));
+        if (x1 - x0 < 70 || Math.min(x1 - 26, size.w - (loop ? 200 : 110)) < x0 + 40) return null;
+        const cycling = !!loop && loopEnabled && Math.abs(loop.start - markers[i].time) < 0.02 && Math.abs(loop.end - sectionEnd(i)) < 0.02;
+        return (
+          <button
+            className={`section-cycle ${cycling ? "on" : ""}`}
+            style={{ left: Math.min(x1 - 26, size.w - (loop ? 200 : 110)), height: MARKER_H - 8 }}
+            onClick={() => props.onLoopSection(markers[i].id)}
+            title={cycling ? "Cycling this section. Click another section to move the cycle, or Shift-click to cycle through to it." : "Cycle this section (Shift+number). Shift-click another section to cycle through to it."}
+            aria-label="Cycle this section"
+          >
+            ⟳
+          </button>
+        );
+      })()}
       {editingMarker && (
         <input
           className="marker-edit"
