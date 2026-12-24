@@ -101,6 +101,7 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Isolate filter: bass, melody, no bass, no centre
 - [x] Playback assessment from MIDI: per-note timing, consistency, swing, latency calibration
 - [x] Signed automatic updates
+- [ ] Sync across computers: keep songs, takes, chords and licks in a folder you choose (Google Drive, Dropbox or iCloud then sync it), with a built-in Google Drive option later
 
 **Next**
 - [ ] **Assessment from audio**: score a played-in take from a microphone (onset detection for any instrument, pitch tracking for single-note instruments)
