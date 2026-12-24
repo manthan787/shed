@@ -14,6 +14,9 @@ async function start() {
     if (params.has("demo")) demoPath = mock.seedDemo({ takes: params.has("takes"), practice: params.has("practice"), chords: params.has("chords"), voicings: params.has("voicings"), grid: params.has("nogrid") ? false : undefined });
     if (params.has("songs")) mock.seedSongs();
     if (params.has("chord")) mock.holdDemoChord();
+    // A taller lead sheet, for previews of piano scores.
+    const sheetH = Number(params.get("sheeth"));
+    if (sheetH) localStorage.setItem("shed:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("shed:settings") ?? "{}"), sheetHeight: sheetH }));
   }
   createRoot(document.getElementById("root")!).render(
     <StrictMode>

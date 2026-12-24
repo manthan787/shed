@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0: piano voicings, chords and a better metronome
 
 **Lead sheet**
 - Piano voicings: a take played with both hands is written on a grand staff, split the way a pianist plays it (the left hand takes the bottom of each grip, as far as a hand reaches). Notes held under a moving melody become a second voice instead of being cut short. Choose Single or Piano from **Staff**, or leave it on Auto

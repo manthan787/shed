@@ -6,10 +6,10 @@
 
 Named for *woodshedding*: going off alone to work on the hard stuff until you can play it.
 
-![Shed: a tempo of 112 in 4/4 with bars and beats in the ruler, a cycle over a phrase, a recorded lick on the MIDI track, the same lick written out as a lead sheet, and the keyboard naming a Dm9 chord](docs/screenshot.png)
+![Shed: a tempo of 112 in 4/4 with bars and beats in the ruler, a cycle over a phrase, a recorded lick on the MIDI track, the same lick written out as a lead sheet with chord symbols, and the keyboard naming a Dm9 chord](docs/screenshot.png)
 <sub>UI shown in browser preview mode with demo data.</sub>
 
-> **Status: early preview (v0.3).** Playback, sections, MIDI, link import, recording licks, tempo, the lead sheet with chords, and timing feedback on MIDI playing all work. Timing feedback from a microphone is next. See the [roadmap](#roadmap).
+> **Status: early preview (v0.4).** Playback, sections, MIDI, link import, recording licks, tempo, the lead sheet with chords and piano voicings, and timing feedback on MIDI playing all work. Timing feedback from a microphone is next. See the [roadmap](#roadmap).
 
 ## Features
 
@@ -21,8 +21,8 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 - **Import from links**: paste a **YouTube** link to download the audio, or a **Spotify** track link. Spotify doesn't share its audio, so Shed reads the track's details and finds the same recording on YouTube, matched by length. This needs [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`brew install yt-dlp`).
 - **Record licks**: press `R` and play along on MIDI or the computer keyboard at any speed. Each pass of the cycle becomes a take, timed against the original recording. Keep the best take as a **lick**: named, tagged and grouped in a library of plain JSON files in `~/Music/Shed/Licks`. **Hear notes** plays your transcription alongside the record so you can check it. **Export MIDI** for any DAW or notation app.
 - **A waveform you can zoom into like a DAW's**: peak and RMS drawing, zoom all the way down to individual samples to find transients, drag in the ruler to zoom, adjust waveform height, zoom to the cycle with `Z`
-- **Tempo and time signature, section by section**: tap the beat with `T` at any playback speed, or let Shed **detect the tempo** of the whole song, a section or the cycle. Give a section its own tempo or metre (a 3/4 bridge, a double-time shout chorus) and bar numbers carry on across the change. The ruler shows bars and beats, beat lines run through the waveform, cycles and sections snap to beats, and a **metronome click** (`K`) follows the grid.
-- **Lead sheet view** (`N`): your take or lick written out as notation while you transcribe, following playback. Swung eighths are written as plain eighths, like a jazz chart, and Shed tells you how much swing you actually played. Choose swing 8ths, straight 8ths, 16ths or triplets. Click a note to jump there. **Export MusicXML** for MuseScore, Sibelius, Dorico or Finale.
+- **Tempo and time signature, section by section**: tap the beat with `T` at any playback speed, or let Shed **detect the tempo** of the whole song, a section or the cycle (it does this by itself the first time you open a song). Give a section its own tempo or metre (a 3/4 bridge, a double-time shout chorus) and bar numbers carry on across the change. The ruler shows bars and beats, beat lines run through the waveform, cycles and sections snap to beats, and a **metronome** (`K`) follows the grid: beats, straight or swung 8ths, triplets or 16ths, on every beat or just 2 and 4.
+- **Lead sheet view** (`N`): your take or lick written out as notation while you transcribe, following playback. Swung eighths are written as plain eighths, like a jazz chart, and Shed tells you how much swing you actually played; 16ths and triplets are found from the notes, beat by beat. Two-handed playing goes on a **piano grand staff**, with held notes as a second voice. **Chord symbols** are named from your voicings or suggested from the recording, and you can edit them. Key signatures, B♭/E♭/F parts, print to PDF, and **MusicXML export** for MuseScore, Sibelius, Dorico or Finale. No tempo yet? Bars are guessed from your playing.
 - **Practise what you transcribed**: open the **Practice** panel (`P`), choose a lick, and Shed cycles it while you play along. Every pass is scored against the lick: notes hit, wrong and missed, how far ahead or behind the beat you were and how steady, and your swing next to the record's. Your notes are coloured by timing over the lick's outline, and a consistent offset can be counted as your setup's latency.
 - **Speed trainer**: start a cycle slow and let Shed raise the speed a step every few passes until you reach your target
 - **Isolate**: bring forward the bass, the melody range or everything but the bass, or cancel what's panned to the centre
@@ -32,7 +32,7 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 
 <table>
 <tr>
-<td colspan="2"><img src="docs/sheet.png" alt="A recorded line written out as swung eighth notes, played at 63% swing"><br><sub>The lead sheet: your take written out while you transcribe, swing and all.</sub></td>
+<td colspan="2"><img src="docs/sheet.png" alt="A two-handed take on a piano grand staff: a melody over rootless voicings, with Dm9, G13, G7♭13 and Cmaj9 named above"><br><sub>The lead sheet: your take written out while you transcribe, with the chords you played named above it.</sub></td>
 </tr>
 <tr>
 <td width="55%"><img src="docs/tempo.png" alt="A rubato intro with no grid, then the head at 112 BPM in 4/4 with bar numbers and beat lines"><br><sub>Tap or detect the tempo, section by section. Bars and beats line up with the waveform.</sub></td>
@@ -115,7 +115,8 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 
 **Next**
 - [ ] **Assessment from audio**: score a played-in take from a microphone (onset detection for any instrument, pitch tracking for single-note instruments)
-- [ ] Notation, next steps: chord symbols over the staff, key signatures and sharps/flats by key, transposing instruments (B♭, E♭), PDF
+- [x] Lead sheet: chord symbols, piano grand staff, key signatures, transposing instruments, print/PDF
+- [x] Configurable metronome
 - [ ] Practice routines: exercises generated from licks (all 12 keys, rhythmic displacement, fragments, tempo ladders), scheduled by assessment scores
 - [ ] Spectrogram lane under the waveform
 - [ ] Take folders for overlapping takes
@@ -136,7 +137,7 @@ Push a version tag and GitHub Actions builds installers for macOS (Apple Silicon
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-Review the draft on the Releases page and publish it. Installed copies find the new version through the release's `latest.json` and offer to update. Update bundles are signed with the key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret; the matching public key is in `src-tauri/tauri.conf.json`. Keep a backup of the private key: without it, installed copies can't be updated. Until the macOS build is signed and notarized, people will need to right-click the app and choose **Open** the first time.
+Review the draft on the Releases page and publish it. Installed copies find the new version through the release's `latest.json` and offer to update. Update bundles are signed with the key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret; the matching public key is in `src-tauri/tauri.conf.json`. Keep a backup of the private key: without it, installed copies can't be updated. Until the macOS build is signed and notarized, people need to run `xattr -cr /Applications/Shed.app` once (see [Installing on macOS](#installing-on-macos)).
 
 ## A note on audio sources
 

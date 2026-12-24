@@ -292,8 +292,14 @@ export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boo
     const s = JSON.parse(localStorage.getItem(key)!);
     const beat = 60 / 112;
     const bar = (b: number) => 9.4 + (b - 1) * 4 * beat;
-    const names = ["Dm9", "G7♭9", "Cmaj7", "A7/C♯", "Dm7", "G13"];
-    s.chords = names.map((name, i) => ({ id: `c${i}`, time: bar(25 + Math.floor(i / 2)) + (i % 2) * 2 * beat, name }));
+    if (opts.voicings) {
+      // The voicing take's ii–V–I, as "Name the chords I played" gives it.
+      const names: [number, string][] = [[0, "Dm9"], [4, "G13"], [6, "G7♭13"], [8, "Cmaj9"]];
+      s.chords = names.map(([b, name], i) => ({ id: `v${i}`, time: bar(13) + b * beat, name }));
+    } else {
+      const names = ["Dm9", "G7♭9", "Cmaj7", "A7/C♯", "Dm7", "G13"];
+      s.chords = names.map((name, i) => ({ id: `c${i}`, time: bar(25 + Math.floor(i / 2)) + (i % 2) * 2 * beat, name }));
+    }
     localStorage.setItem(key, JSON.stringify(s));
   }
   if (opts.practice) {
