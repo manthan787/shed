@@ -61,6 +61,8 @@ export interface Settings {
   folded: string[];
   /** Transposing instrument the lead sheet is written for. */
   instrument: string;
+  /** The audio track as a waveform or a spectrogram. */
+  trackView?: "wave" | "spectrum";
 }
 
 export const defaultSession = (): Session => ({

@@ -1,8 +1,8 @@
 import type { Verdict } from "../lib/assess";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markerColor, sectionEnd as endOfSection, type Marker, type Region, type View } from "../lib/types";
 import { clamp, css, formatTime } from "../lib/time";
-import { engine, type TimedNote, type WaveDetail } from "../lib/engine";
+import { engine, SPEC_LOW_MIDI, SPEC_PER_SEMITONE, SPEC_ROWS, type TimedNote, type WaveDetail } from "../lib/engine";
 import { CycleIcon } from "./Icons";
 import { noteName } from "../lib/chords";
 import { beatsBetween, period, segmentEnd, sigLabel, tempoLabel, type Grid, type TempoSegment } from "../lib/grid";
@@ -67,6 +67,8 @@ interface Props {
   name: string;
   /** Add a section at the playhead. */
   onAddMarker: () => void;
+  /** The audio track as a waveform, or as a spectrogram laid out by pitch. */
+  display: "wave" | "spectrum";
   /** Make a section from a range (a dragged span in the section strip, or the cycle). */
   onSectionFromRange: (start: number, end: number) => void;
   /** A click on a section (Shift: cycle from the selected one through this one). */
@@ -167,6 +169,58 @@ function clipSpan(clip: MidiClip, position: number): Region {
   };
 }
 
+/** Pitches shown in the spectrogram: E1 to C7 holds nearly everything a band plays. */
+const SPEC_LO = 28;
+const SPEC_HI = 96;
+
+/** Spectrogram colours, quiet to loud: the track's blue, then the "in the recording" orange, then near white. */
+const SPEC_STOPS: [number, [number, number, number, number]][] = [
+  [0, [37, 47, 69, 0]],
+  [0.35, [52, 84, 170, 140]],
+  [0.62, [86, 132, 255, 220]],
+  [0.82, [255, 154, 60, 255]],
+  [1, [255, 244, 222, 255]],
+];
+
+/** 256 RGBA colours; `gain` above 1 brightens quiet detail. */
+function specLut(gain: number): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256 * 4);
+  const gamma = 1 / (1 + Math.log2(Math.max(1, gain)) * 0.35);
+  for (let i = 0; i < 256; i++) {
+    const t = Math.pow(i / 255, gamma);
+    let k = 1;
+    while (k < SPEC_STOPS.length - 1 && SPEC_STOPS[k][0] < t) k++;
+    const [t0, c0] = SPEC_STOPS[k - 1];
+    const [t1, c1] = SPEC_STOPS[k];
+    const f = Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
+    for (let j = 0; j < 4; j++) lut[i * 4 + j] = c0[j] + (c1[j] - c0[j]) * f;
+  }
+  return lut;
+}
+
+/** Spectrogram rows (the engine's, from A0 up, three per semitone) as an image, highest pitch on top. */
+function specImage(data: Uint8Array, columns: number, gain: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = columns;
+  canvas.height = SPEC_ROWS;
+  const ctx = canvas.getContext("2d")!;
+  const img = ctx.createImageData(columns, SPEC_ROWS);
+  const lut = specLut(gain);
+  for (let r = 0; r < SPEC_ROWS; r++) {
+    const y = SPEC_ROWS - 1 - r;
+    for (let c = 0; c < columns; c++) {
+      const v = data[r * columns + c] * 4;
+      const o = (y * columns + c) * 4;
+      img.data[o] = lut[v];
+      img.data[o + 1] = lut[v + 1];
+      img.data[o + 2] = lut[v + 2];
+      img.data[o + 3] = lut[v + 3];
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
 export function Arrangement(props: Props) {
   const { name, peaks, peaksPerSecond, duration, position, view, loop, loopEnabled, markers, grid } = props;
   /** Tempo chips as drawn, for hit testing. */
@@ -178,6 +232,12 @@ export function Arrangement(props: Props) {
   const drag = useRef<Drag | null>(null);
   const [cursor, setCursor] = useState("default");
   const [detail, setDetail] = useState<{ start: number; end: number; columns: number; data: WaveDetail } | null>(null);
+  /** The spectrogram of (about) the visible window, raw. */
+  const [spec, setSpec] = useState<{ start: number; end: number; columns: number; data: Uint8Array } | null>(null);
+  const specWanted = useRef<{ start: number; end: number; columns: number } | null>(null);
+  const specBusy = useRef(false);
+  /** Mouse height over the spectrogram, for naming the pitch there. */
+  const [hoverY, setHoverY] = useState<number | null>(null);
   const inFlight = useRef(false);
   const wanted = useRef<{ start: number; end: number; columns: number } | null>(null);
 
@@ -193,6 +253,37 @@ export function Arrangement(props: Props) {
     (x: number) => clamp(view.start + (x / Math.max(1, size.w)) * span, 0, duration),
     [view.start, span, size.w, duration],
   );
+
+  // Spectrogram: fetch the visible window shortly after the view settles.
+  // One request at a time; the latest view wins.
+  useEffect(() => {
+    if (props.display !== "spectrum" || size.w === 0 || duration <= 0) return;
+    const columns = Math.min(2400, Math.round(size.w * Math.min(2, window.devicePixelRatio || 1)));
+    const start = Math.max(0, view.start);
+    const end = Math.min(duration, view.end);
+    const t = setTimeout(() => {
+      specWanted.current = { start, end, columns };
+      const pump = () => {
+        const req = specWanted.current;
+        if (specBusy.current || !req) return;
+        specBusy.current = true;
+        specWanted.current = null;
+        engine
+          .spectrogram(req.start, req.end, req.columns)
+          .then((data) => {
+            if (data.length === SPEC_ROWS * req.columns) setSpec({ ...req, data });
+          })
+          .catch(() => {})
+          .finally(() => {
+            specBusy.current = false;
+            pump();
+          });
+      };
+      pump();
+    }, 120);
+    return () => clearTimeout(t);
+  }, [props.display, view.start, view.end, size.w, duration]);
+  const specCanvas = useMemo(() => (spec ? specImage(spec.data, spec.columns, props.ampZoom) : null), [spec, props.ampZoom]);
 
   // Deep zoom: ask the engine for full-resolution detail of the visible
   // window. One request in flight at a time; the latest view wins.
@@ -390,6 +481,66 @@ export function Arrangement(props: Props) {
     const playX = tToX(position);
     // Amplitude zoom scales the wave; peaks beyond the lane are clipped.
     const yOf = (v: number) => mid - Math.max(-1, Math.min(1, v * props.ampZoom)) * amp;
+    const spectrum = props.display === "spectrum";
+    // Spectrogram: pitch rows from SPEC_LO (bottom) to SPEC_HI (top).
+    const specBottom = ry + rh - 2;
+    const rowPx = (specBottom - top - 2) / ((SPEC_HI - SPEC_LO + 1) * SPEC_PER_SEMITONE);
+    const yOfPitch = (m: number) => specBottom - (m - SPEC_LO + 0.5) * SPEC_PER_SEMITONE * rowPx;
+    if (spectrum) {
+      if (specCanvas && spec) {
+        // Rows SPEC_LO..SPEC_HI of the image (highest pitch on top).
+        const sy = SPEC_ROWS - (SPEC_HI - SPEC_LOW_MIDI + 1) * SPEC_PER_SEMITONE;
+        const sh = (SPEC_HI - SPEC_LO + 1) * SPEC_PER_SEMITONE;
+        const dx0 = tToX(spec.start);
+        const dx1 = tToX(spec.end);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(specCanvas, 0, sy, spec.columns, sh, dx0, specBottom - sh * rowPx, dx1 - dx0, sh * rowPx);
+      } else {
+        ctx.fillStyle = c.dim;
+        ctx.font = `500 11px ${font}`;
+        ctx.fillText("Drawing the spectrogram…", Math.max(rx0, 0) + 10, top + 18);
+      }
+      // A line and a name at each C, like the keys of a piano.
+      ctx.font = `500 9px ${font}`;
+      for (let m = Math.ceil(SPEC_LO / 12) * 12; m <= SPEC_HI; m += 12) {
+        const y = Math.round(yOfPitch(m) + (SPEC_PER_SEMITONE * rowPx) / 2) + 0.5;
+        ctx.fillStyle = "rgba(255,255,255,0.10)";
+        ctx.fillRect(Math.max(0, rx0), y, Math.min(w, rx1) - Math.max(0, rx0), 1);
+        ctx.fillStyle = "rgba(236,237,240,0.55)";
+        if (y - 12 > top) ctx.fillText(noteName(m), Math.max(rx0, 0) + 5, y - 6);
+      }
+      // The selected take's notes over it: does the transcription match what sounds?
+      const shown = props.clips.find((k) => k.id === props.selectedClip) ?? null;
+      if (shown) {
+        ctx.lineWidth = 1;
+        for (const n of shown.notes) {
+          if (n.pitch < SPEC_LO || n.pitch > SPEC_HI) continue;
+          const nx0 = tToX(n.start);
+          const nx1 = Math.max(nx0 + 3, tToX(n.end));
+          if (nx1 < 0 || nx0 > w) continue;
+          const nh = Math.max(4, SPEC_PER_SEMITONE * rowPx);
+          roundRect(ctx, nx0 + 0.5, yOfPitch(n.pitch) - nh / 2 + 0.5, nx1 - nx0 - 1, nh - 1, 2);
+          ctx.strokeStyle = "rgba(143,224,166,0.95)";
+          ctx.stroke();
+        }
+      }
+      // The pitch under the mouse.
+      if (hoverY !== null && hoverY > top && hoverY < specBottom) {
+        const m = Math.round(SPEC_LO - 0.5 + (specBottom - hoverY) / (SPEC_PER_SEMITONE * rowPx));
+        const y = yOfPitch(m);
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.fillRect(Math.max(0, rx0), y - (SPEC_PER_SEMITONE * rowPx) / 2, Math.min(w, rx1) - Math.max(0, rx0), SPEC_PER_SEMITONE * rowPx);
+        const label = noteName(m);
+        ctx.font = `600 10.5px ${font}`;
+        const lw = ctx.measureText(label).width + 10;
+        roundRect(ctx, w - lw - 8, y - 8, lw, 16, 4);
+        ctx.fillStyle = "rgba(20,21,24,0.85)";
+        ctx.fill();
+        ctx.fillStyle = c.text;
+        ctx.fillText(label, w - lw - 3, y + 0.5);
+      }
+    }
+    if (!spectrum) {
     ctx.fillStyle = c.grid;
     ctx.fillRect(Math.max(0, rx0), mid - 0.5, Math.min(w, rx1) - Math.max(0, rx0), 1);
     const useDetail = detail && Math.abs(detail.start - view.start) < span * 0.02 && Math.abs(detail.end - view.end) < span * 0.02;
@@ -450,6 +601,7 @@ export function Arrangement(props: Props) {
         const ry1 = yOf(Math.max(lo, -r));
         if (ry1 > ry0) ctx.fillRect(x, ry0, Math.max(1, colW - (colW > 3 ? 0.5 : 0)), ry1 - ry0);
       }
+    }
     }
     // Bars and beats over the waveform, so transients can be lined up.
     for (const l of lines) {
@@ -645,7 +797,7 @@ export function Arrangement(props: Props) {
       ctx.closePath();
       ctx.fill();
     }
-  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clips, props.selectedClip, props.clipActive, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment]);
+  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clips, props.selectedClip, props.clipActive, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment, props.display, spec, specCanvas, hoverY]);
 
   // ---------- Zoom / pan ----------
   useEffect(() => {
@@ -814,6 +966,7 @@ export function Arrangement(props: Props) {
     const { x, y } = local(e);
     const d = drag.current;
     if (!d) {
+      if (props.display === "spectrum") setHoverY(y >= TOP && y < midiTop() ? y : null);
       if (y < MARKER_H) setCursor(markerEdgeAt(x) ? "ew-resize" : "text");
       else if (y < RULER_Y) setCursor(chipAt(x) ? "grab" : "default");
       else if (y < TOP) {
@@ -949,6 +1102,7 @@ export function Arrangement(props: Props) {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerLeave={() => setHoverY(null)}
         onPointerCancel={() => {
           drag.current = null;
           setDraft(null);

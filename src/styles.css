@@ -2718,3 +2718,13 @@ button.link.danger:hover {
 .lcd-speed.live:hover .lcd-label {
   color: var(--text-dim);
 }
+
+/* Wave / Notes switch in the zoom bar. */
+.zb-view {
+  display: flex;
+  gap: 1px;
+}
+.zb-view button.on {
+  background: var(--g3);
+  color: var(--text);
+}

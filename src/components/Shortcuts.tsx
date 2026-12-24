@@ -32,6 +32,7 @@ const GROUPS: [string, [string, string][]][] = [
     ["Drag up/down in ruler", "Zoom around that point"],
     ["⌘= ⌘− ⌘0", "Zoom in, out, whole song"],
     ["Z", "Zoom to the cycle, selected section or take"],
+    ["S", "Show the recording as a waveform or a spectrogram"],
     ["P", "Practice panel"],
     ["Double-click a MIDI clip", "Zoom to it"],
     ["Click a MIDI clip, then ⌫", "Delete the take"],

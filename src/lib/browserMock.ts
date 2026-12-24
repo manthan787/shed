@@ -155,6 +155,8 @@ export function installBrowserMock() {
           return;
         case "engine_status":
           return 48000;
+        case "spectrogram":
+          return fakeSpectrogram(Number(a.start), Number(a.end), Number(a.columns));
         case "waveform":
           return fakeWaveform(Number(a.start), Number(a.end), Number(a.columns));
         case "source_time":
@@ -393,4 +395,39 @@ export function seedSongs() {
     "shed:songs",
     JSON.stringify(songs.map((s) => ({ path: s.path, addedAt: now - (s.ago + 20) * day, openedAt: now - s.ago * day, duration: s.duration }))),
   );
+}
+
+/** A made-up spectrogram for the preview: a walking bass, chord tones and a melody with overtones. */
+function fakeSpectrogram(start: number, end: number, columns: number): ArrayBuffer {
+  const ROWS = 88 * 3;
+  const out = new Uint8Array(ROWS * columns);
+  const beat = 60 / 112;
+  const melody = [72, 74, 76, 79, 77, 76, 74, 71, 72, 69, 67, 69];
+  const bass = [41, 43, 45, 46, 48, 46, 45, 43];
+  const chords = [[57, 60, 64], [55, 59, 62], [53, 57, 60], [52, 55, 59]];
+  const put = (c: number, midi: number, level: number) => {
+    for (let h = 1; h <= 5; h++) {
+      const m = midi + 12 * Math.log2(h);
+      const row = Math.round((m - 21) * 3 + 1);
+      for (const [dr, k] of [[0, 1], [-1, 0.55], [1, 0.55]] as const) {
+        const r = row + dr;
+        if (r < 0 || r >= ROWS) continue;
+        const v = Math.min(255, level * k * (1 / Math.sqrt(h)));
+        const i = r * columns + c;
+        out[i] = Math.max(out[i], v);
+      }
+    }
+  };
+  for (let c = 0; c < columns; c++) {
+    const t = start + ((c + 0.5) / columns) * (end - start);
+    const b = Math.floor(t / beat);
+    const inBeat = (t / beat) % 1;
+    const decay = Math.exp(-inBeat * 1.4);
+    for (let r = 0; r < ROWS; r++) out[r * columns + c] = Math.max(out[r * columns + c], 20 + ((r * 7 + c * 13) % 23));
+    put(c, bass[b % bass.length], 150 + 90 * decay);
+    for (const p of chords[Math.floor(b / 4) % chords.length]) put(c, p, 110 + 60 * Math.exp(-((t / beat) % 4) * 0.6));
+    const e = Math.floor((t / beat) * 2);
+    if (e % 16 < 12) put(c, melody[e % melody.length], 170 + 85 * Math.exp(-((t / beat) * 2 % 1) * 2));
+  }
+  return out.buffer;
 }

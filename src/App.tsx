@@ -1451,6 +1451,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         case "M":
           addMarker();
           break;
+        case "s":
+        case "S":
+          setSettings((st) => ({ ...st, trackView: (st.trackView ?? "wave") === "wave" ? "spectrum" : "wave" }));
+          break;
         case "-":
           setSemitones((s) => Math.max(-12, s - 1));
           break;
@@ -1660,6 +1664,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               <Arrangement
                 name={meta?.title ?? track.name}
                 onAddMarker={() => addMarker()}
+                display={settings.trackView ?? "wave"}
                 onSectionFromRange={sectionFromRange}
                 onSectionClick={clickSection}
                 onLoopSection={loopSection}
@@ -1715,6 +1720,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onFit={zoomFit}
                 onCycle={zoomToCycle}
                 onAmpZoom={setAmpZoom}
+                display={settings.trackView ?? "wave"}
+                onDisplay={(trackView) => setSettings((st) => ({ ...st, trackView }))}
               />
               </div>
               <Overview peaks={track.peaks} duration={duration} position={position} view={view} loop={loop} onViewChange={setView} />

@@ -119,7 +119,7 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Configurable metronome
 - [x] Practice routines: speed ladder, the lick through all 12 keys with a score per key
 - [ ] More routines: rhythmic displacement, fragments, and a daily plan built from your weakest licks and keys
-- [ ] Spectrogram lane under the waveform
+- [x] Spectrogram view, laid out by pitch, with your take over it
 - [ ] Take folders for overlapping takes
 
 **Distribution**

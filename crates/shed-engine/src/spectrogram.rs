@@ -18,8 +18,10 @@ const RANGE_DB: f32 = 72.0;
 
 const LONG: usize = 8192;
 const SHORT: usize = 2048;
-/// Below this pitch, the long window.
-const SPLIT_MIDI: f32 = 60.0;
+/// The long window below this octave, the short one above, blended across it
+/// so there's no seam.
+const BLEND_LO_MIDI: f32 = 54.0;
+const BLEND_HI_MIDI: f32 = 66.0;
 
 /// The MIDI pitch at the centre of `row` (row 0 lowest).
 pub fn row_pitch(row: usize) -> f32 {
@@ -102,26 +104,37 @@ pub fn spectrogram(stereo: &[f32], sample_rate: u32, start: usize, end: usize, c
             (stereo[i * 2] + stereo[i * 2 + 1]) * 0.5
         }
     };
-    let split = ((SPLIT_MIDI - LOW_MIDI) * PER_SEMITONE as f32) as usize;
+    let row_of = |m: f32| (((m - LOW_MIDI) * PER_SEMITONE as f32) as usize).min(ROWS);
+    let (b0, b1) = (row_of(BLEND_LO_MIDI), row_of(BLEND_HI_MIDI));
     let mut planner = RealFftPlanner::new();
-    let mut low = Band::new(&mut planner, LONG, sample_rate, 0..split);
-    let mut high = Band::new(&mut planner, SHORT, sample_rate, split..ROWS);
+    let mut low = Band::new(&mut planner, LONG, sample_rate, 0..b1);
+    let mut high = Band::new(&mut planner, SHORT, sample_rate, b0..ROWS);
+    // The short window gathers less energy per bin: bring it level with the long one.
+    let gain = ((LONG / SHORT) as f32).powi(2);
     let step = (end - start) as f64 / columns as f64;
     let mut power = vec![0f32; ROWS * columns];
-    let mut col = vec![0f32; ROWS];
+    let mut lo_col = vec![0f32; ROWS];
+    let mut hi_col = vec![0f32; ROWS];
     for c in 0..columns {
         let centre = (start as f64 + (c as f64 + 0.5) * step) as isize;
-        low.column(&mono, centre, &mut col);
-        high.column(&mono, centre, &mut col);
+        low.column(&mono, centre, &mut lo_col);
+        high.column(&mono, centre, &mut hi_col);
         for r in 0..ROWS {
-            power[r * columns + c] = col[r];
-        }
-    }
-    // The short window gathers less energy per bin: bring it level with the long one.
-    let gain = (LONG / SHORT) as f32;
-    for r in split..ROWS {
-        for v in &mut power[r * columns..(r + 1) * columns] {
-            *v *= gain * gain;
+            let v = if r < b0 {
+                lo_col[r]
+            } else if r >= b1 {
+                hi_col[r] * gain
+            } else {
+                // Across the blend octave: from one window to the other, in dB.
+                let f = (r - b0) as f32 / (b1 - b0) as f32;
+                let (a, b) = (lo_col[r], hi_col[r] * gain);
+                if a <= 0.0 && b <= 0.0 {
+                    0.0
+                } else {
+                    (a.max(1e-12).ln() * (1.0 - f) + b.max(1e-12).ln() * f).exp()
+                }
+            };
+            power[r * columns + c] = v;
         }
     }
     let peak = power.iter().cloned().fold(0.0, f32::max);
