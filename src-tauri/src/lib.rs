@@ -1,4 +1,5 @@
 mod import;
+mod drive;
 mod library;
 mod midi;
 
@@ -427,6 +428,12 @@ pub fn run() {
             set_guide,
             waveform,
             spectrogram,
+            drive::drive_status,
+            drive::open_external,
+            drive::drive_set_client,
+            drive::drive_connect,
+            drive::drive_sync,
+            drive::drive_disconnect,
             source_time,
             detect_tempo,
             set_clicks,

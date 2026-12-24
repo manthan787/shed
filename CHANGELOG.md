@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Google Drive sync, built in**
+- **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
+- Shed only asks for access to files it creates: it can't see anything else in your Drive
+
 ## v0.5.0: spectrogram, all 12 keys, microphone and sync
 
 **Spectrogram**

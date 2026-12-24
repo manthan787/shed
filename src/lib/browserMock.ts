@@ -172,6 +172,17 @@ export function installBrowserMock() {
         case "note_on":
         case "note_off":
           return state.position;
+        case "open_external":
+          return null;
+        case "drive_status":
+          return { configured: true, connected: false, email: "", lastSync: 0 };
+        case "drive_connect":
+        case "drive_set_client":
+          return { configured: true, connected: true, email: "you@gmail.com", lastSync: Math.floor(Date.now() / 1000) };
+        case "drive_sync":
+          return { uploaded: 0, downloaded: 0, deleted: 0, status: { configured: true, connected: true, email: "you@gmail.com", lastSync: Math.floor(Date.now() / 1000) } };
+        case "drive_disconnect":
+          return { configured: true, connected: false, email: "", lastSync: 0 };
         case "songs_list":
           return [];
         case "song_save":

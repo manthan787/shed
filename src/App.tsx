@@ -23,6 +23,8 @@ import { SECTION_COLORS, sectionEnd, type Marker, type Region, type View } from 
 import { Home } from "./components/Home";
 import { detectKey } from "./lib/keys";
 import { pull, startSync } from "./lib/sync";
+import { useDrive } from "./lib/useDrive";
+import { DriveSetup } from "./components/DriveSetup";
 import { takesFromHeard } from "./lib/licks";
 import { clickTimes, defaultClick } from "./lib/metronome";
 import { appVersion, checkForUpdate, type AvailableUpdate } from "./lib/updates";
@@ -517,6 +519,17 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("focus", onFocus);
     };
   }, [refreshLicks]);
+  // Google Drive: files that came in are read into the app like the folder's.
+  const drive = useDrive(() => {
+    void pull(currentPath.current).then(() => setSyncVersion((v) => v + 1));
+    refreshLicks();
+  });
+  const [driveSetup, setDriveSetup] = useState(false);
+  const connectDrive = useCallback(() => {
+    if (!drive.status?.configured) setDriveSetup(true);
+    else void drive.connect();
+  }, [drive]);
+
   const changeFolder = useCallback(async () => {
     const folder = await open({ directory: true, multiple: false, title: "Choose a folder for your songs and licks" });
     if (typeof folder !== "string") return;
@@ -1810,6 +1823,14 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
             folder={dataFolder}
             onChangeFolder={() => void changeFolder()}
             onRelocate={(p, m) => void relocate(p, m)}
+            drive={{
+              status: drive.status,
+              syncing: drive.syncing,
+              error: drive.error,
+              onConnect: connectDrive,
+              onSyncNow: () => void drive.syncNow(),
+              onDisconnect: () => void drive.disconnect(),
+            }}
           />
         )}
       </div>
@@ -1853,6 +1874,16 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
             </button>
           </div>
         </div>
+      )}
+      {driveSetup && (
+        <DriveSetup
+          onClose={() => setDriveSetup(false)}
+          onSave={async (id, secret) => {
+            await drive.setClient(id, secret);
+            setDriveSetup(false);
+            await drive.connect();
+          }}
+        />
       )}
       {dialog === "import" && (
         <ImportDialog

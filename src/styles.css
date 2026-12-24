@@ -2728,3 +2728,55 @@ button.link.danger:hover {
   background: var(--g3);
   color: var(--text);
 }
+
+/* ---------- Google Drive ---------- */
+
+.drive-line {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 6px;
+}
+.drive-line b {
+  color: var(--text);
+  font-weight: 500;
+}
+.drive-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex: none;
+}
+.drive-error {
+  color: #ff8a7d;
+  font-style: normal;
+}
+.drive-steps {
+  margin: 12px 0 14px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+.drive-steps b {
+  color: var(--text);
+  font-weight: 500;
+}
+.drive-steps a {
+  color: var(--accent);
+}
+.drive-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.drive-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.drive-form input {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+}

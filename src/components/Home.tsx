@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { engine } from "../lib/engine";
+import { engine, type DriveStatus } from "../lib/engine";
+import { syncedLabel } from "../lib/useDrive";
 import { forgetSong, listSongs, loadMeta, loadSession, type SongEntry, type TrackMeta } from "../lib/session";
 import { sigLabel, tempoLabel } from "../lib/grid";
 import { markerColor, sectionEnd, type Marker } from "../lib/types";
@@ -21,6 +22,14 @@ interface Props {
   onChangeFolder: () => void;
   /** A song's audio isn't on this computer: download it again, or find the file. */
   onRelocate: (path: string, meta: TrackMeta | null) => void;
+  drive: {
+    status: DriveStatus | null;
+    syncing: boolean;
+    error: string | null;
+    onConnect: () => void;
+    onSyncNow: () => void;
+    onDisconnect: () => void;
+  };
 }
 
 interface Row {
@@ -200,6 +209,7 @@ export function Home(props: Props) {
           </span>
           <button onClick={props.onChangeFolder}>Change folder…</button>
         </footer>
+        <DriveLine {...props.drive} />
       </div>
     </div>
   );
@@ -252,6 +262,39 @@ function SongRow({ row, missing, onOpen, onForget }: { row: Row; missing: boolea
       <button className="song-forget" onClick={onForget} title="Remove from this list. Your work on it is kept." aria-label={`Remove ${row.title} from the list`}>
         ×
       </button>
+    </div>
+  );
+}
+
+/** Google Drive sync on the home screen: connect, or who it syncs as and when. */
+function DriveLine(d: Props["drive"]) {
+  const s = d.status;
+  if (!s) return null;
+  return (
+    <div className={`home-folder drive-line ${s.connected ? "on" : ""}`}>
+      <span>
+        {s.connected ? (
+          <>
+            Synced with Google Drive{s.email ? <> as <b>{s.email}</b></> : null}, {d.syncing ? "syncing now…" : syncedLabel(s.lastSync)}. Your songs and
+            licks are in the <b>Shed</b> folder there.
+          </>
+        ) : (
+          <>Or sync with Google Drive directly, without the Drive app: sign in once and Shed keeps your work in step on every computer you use.</>
+        )}
+        {d.error && <em className="drive-error"> {d.error}</em>}
+      </span>
+      {s.connected ? (
+        <span className="drive-actions">
+          <button onClick={d.onSyncNow} disabled={d.syncing}>
+            Sync now
+          </button>
+          <button className="link" onClick={d.onDisconnect} title="Stop syncing on this computer. Files stay in your Drive and here.">
+            Disconnect
+          </button>
+        </span>
+      ) : (
+        <button onClick={d.onConnect}>Connect Google Drive…</button>
+      )}
     </div>
   );
 }

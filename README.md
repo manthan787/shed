@@ -112,7 +112,7 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Playback assessment from MIDI or a microphone: per-note timing, consistency, swing, latency calibration
 - [x] Signed automatic updates
 - [x] Sync across computers through a folder you choose (Google Drive, Dropbox, iCloud)
-- [ ] Built-in Google Drive sign-in, for people who don't run the Drive app
+- [x] Built-in Google Drive sync, for people who don't run the Drive app
 
 **Next**
 - [x] Lead sheet: chord symbols, piano grand staff, key signatures, transposing instruments, print/PDF

@@ -15,6 +15,30 @@ export interface Track {
 }
 
 /** Full-resolution waveform for a window (see `waveform` command). */
+/** Called after anything is written to the Shed folder (Drive sync listens). */
+export const folderWrites = new Set<() => void>();
+function wrote<T>(p: Promise<T>): Promise<T> {
+  return p.then((v) => {
+    folderWrites.forEach((f) => f());
+    return v;
+  });
+}
+
+export interface DriveStatus {
+  /** A Google client is set up (built in, or your own). */
+  configured: boolean;
+  connected: boolean;
+  email: string;
+  /** Seconds since 1970 of the last sync; 0 before the first. */
+  lastSync: number;
+}
+export interface DriveResult {
+  uploaded: number;
+  downloaded: number;
+  deleted: number;
+  status: DriveStatus;
+}
+
 /** Spectrogram layout (matches the engine): rows from A0, three per semitone, to C8. */
 export const SPEC_LOW_MIDI = 21;
 export const SPEC_PER_SEMITONE = 3;
@@ -124,15 +148,21 @@ export const engine = {
   libraryLocation: () => invoke<string>("library_location"),
   /** Song records in the Shed folder (see sync.ts). */
   songsList: () => invoke<unknown[]>("songs_list"),
-  songSave: (song: unknown) => invoke<void>("song_save", { song }),
-  songDelete: (id: string) => invoke<void>("song_delete", { id }),
+  songSave: (song: unknown) => wrote(invoke<void>("song_save", { song })),
+  songDelete: (id: string) => wrote(invoke<void>("song_delete", { id })),
   /** The Shed folder, where licks and songs are saved. */
   dataLocation: () => invoke<string>("data_location"),
   setDataLocation: (folder: string) => invoke<string>("set_data_location", { folder }),
   pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
   libraryList: () => invoke<unknown[]>("library_list"),
-  librarySave: (lick: unknown) => invoke<void>("library_save", { lick }),
-  libraryDelete: (id: string) => invoke<void>("library_delete", { id }),
+  librarySave: (lick: unknown) => wrote(invoke<void>("library_save", { lick })),
+  libraryDelete: (id: string) => wrote(invoke<void>("library_delete", { id })),
+  driveStatus: () => invoke<DriveStatus>("drive_status"),
+  openExternal: (url: string) => invoke<void>("open_external", { url }),
+  driveSetClient: (clientId: string, clientSecret: string) => invoke<DriveStatus>("drive_set_client", { clientId, clientSecret }),
+  driveConnect: () => invoke<DriveStatus>("drive_connect"),
+  driveSync: () => invoke<DriveResult>("drive_sync"),
+  driveDisconnect: () => invoke<DriveStatus>("drive_disconnect"),
   saveTextFile: (path: string, contents: string) => invoke<void>("save_text_file", { path, contents }),
   exportMidi: (path: string, notes: TimedNote[], name: string, bpm?: number) =>
     invoke<void>("export_midi", { path, notes, name, bpm }),

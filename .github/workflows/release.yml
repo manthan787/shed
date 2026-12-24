@@ -60,6 +60,10 @@ jobs:
           # Signs the update bundles; the app only installs updates signed with this key.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          # Google client for built-in Drive sync (a "Desktop app" OAuth client).
+          # Without these secrets, Drive sync asks for your own client instead.
+          SHED_GOOGLE_CLIENT_ID: ${{ secrets.SHED_GOOGLE_CLIENT_ID }}
+          SHED_GOOGLE_CLIENT_SECRET: ${{ secrets.SHED_GOOGLE_CLIENT_SECRET }}
           # To sign and notarize macOS builds, add these repository secrets:
           # APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
           # APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
