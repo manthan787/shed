@@ -68,26 +68,40 @@ pub fn chroma(stereo: &[f32], sample_rate: u32, start: usize, end: usize) -> Chr
             };
         }
         if fft.process(&mut input, &mut spec).is_ok() {
-            // Log magnitude, whitened by subtracting the frame's mean, so loud
-            // low notes don't drown out the upper voices.
+            // Log magnitude, whitened against its neighbourhood (±2 semitones)
+            // so broadband sound (drums, breath, room) cancels out and only
+            // pitched peaks stand above it.
             let mags: Vec<f32> = spec
                 .iter()
                 .map(|c| (1.0 + 1000.0 * c.norm()).ln())
                 .collect();
-            let used: Vec<f32> = bins
-                .iter()
-                .zip(&mags)
-                .filter(|(b, _)| b.is_some())
-                .map(|(_, &m)| m)
-                .collect();
-            let mean = used.iter().sum::<f32>() / used.len().max(1) as f32;
-            for (b, &m) in bins.iter().zip(&mags) {
-                if let Some((pc, is_bass)) = *b {
-                    let v = (m - mean).max(0.0);
-                    treble[pc] += v;
-                    if is_bass {
-                        bass[pc] += v;
-                    }
+            let mut prefix = vec![0f32; mags.len() + 1];
+            for (i, m) in mags.iter().enumerate() {
+                prefix[i + 1] = prefix[i] + m;
+            }
+            let mut frame_t = [0f32; 12];
+            let mut frame_b = [0f32; 12];
+            for (k, b) in bins.iter().enumerate() {
+                let Some((pc, is_bass)) = *b else { continue };
+                if k == 0 || k + 1 >= mags.len() || mags[k] < mags[k - 1] || mags[k] < mags[k + 1] {
+                    continue; // peaks only
+                }
+                let lo = ((k as f32 / 1.122) as usize).min(k.saturating_sub(2));
+                let hi = ((k as f32 * 1.122).ceil() as usize)
+                    .max(k + 2)
+                    .min(mags.len() - 1);
+                let base = (prefix[hi + 1] - prefix[lo]) / (hi + 1 - lo) as f32;
+                let v = (mags[k] - base).max(0.0);
+                frame_t[pc] += v;
+                if is_bass {
+                    frame_b[pc] += v;
+                }
+            }
+            // Every frame counts the same, loud or quiet.
+            for (acc, f) in [(&mut treble, frame_t), (&mut bass, frame_b)] {
+                let max = f.iter().copied().fold(0.0, f32::max);
+                if max > 1e-6 {
+                    acc.iter_mut().zip(f).for_each(|(a, x)| *a += x / max);
                 }
             }
             frames_used += 1;
@@ -97,10 +111,14 @@ pub fn chroma(stereo: &[f32], sample_rate: u32, start: usize, end: usize) -> Chr
             break;
         }
     }
+    // Contrast: subtract the floor, then scale to a maximum of 1.
     let norm = |v: &mut [f32; 12]| {
         let max = v.iter().copied().fold(0.0, f32::max);
-        if max > 1e-6 {
-            v.iter_mut().for_each(|x| *x /= max);
+        let min = v.iter().copied().fold(f32::INFINITY, f32::min);
+        if max - min > 1e-6 {
+            v.iter_mut().for_each(|x| *x = (*x - min) / (max - min));
+        } else {
+            *v = [0.0; 12];
         }
     };
     norm(&mut treble);
