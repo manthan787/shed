@@ -22,6 +22,7 @@ pub mod click;
 pub mod decode;
 pub mod engine;
 pub mod filter;
+pub mod listen;
 pub mod peaks;
 pub mod renderer;
 pub mod synth;
