@@ -85,26 +85,23 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] MIDI input with hot-plug, sustain pedal, musical typing, built-in piano sound
 - [x] On-screen keyboard showing what's sounding, plus chord naming
 - [x] Import from YouTube and Spotify links (Spotify via YouTube matching)
-
 - [x] Record takes while playing along; lick library; MIDI export
 - [x] Zoomable waveform down to individual samples
-
 - [x] Beat grid: tap tempo, tempo detection, tempo and metre per section, metronome
+- [x] Lead sheet view with swing-aware notation and MusicXML export
+- [x] Song library on the home screen; takes saved with each song
+- [x] Windows and Linux builds, GitHub Releases with installers for every platform
 
 **Next**
-- [x] Lead sheet view with swing-aware notation and MusicXML export
-- [ ] Notation, next steps: chord symbols over the staff, key signatures and sharps/flats by key, transposing instruments (B♭, E♭), PDF
+- [ ] Speed trainer: raise the tempo across cycle passes
+- [ ] Isolate filter to focus on the bass or the melody
 - [ ] **Playback assessment**: play a lick along with the record and get timing feedback (early/late per note, consistency, swing ratio), first from MIDI, then from **audio** (onset detection for any instrument, pitch tracking for single-note instruments), with latency calibration
+- [ ] Notation, next steps: chord symbols over the staff, key signatures and sharps/flats by key, transposing instruments (B♭, E♭), PDF
 - [ ] Practice routines: exercises generated from licks (all 12 keys, rhythmic displacement, fragments, tempo ladders), scheduled by assessment scores
 - [ ] Spectrogram lane under the waveform
-- [ ] Swing-aware quantisation, then **notation view** and MusicXML/MIDI export
-- [ ] Tap-tempo beat grid (bars and beats instead of seconds)
-- [ ] Speed trainer (gradually raise the tempo across cycle passes)
-- [ ] EQ / band-pass filter to isolate bass or melody
+- [ ] Take folders for overlapping takes
 
-**Platforms and distribution**
-- [ ] **Windows and Linux builds**: the code is cross-platform (cpal, midir, Symphonia, Tauri), and the release workflow already builds for all three
-- [ ] **GitHub Releases** with downloadable installers (`.dmg`, `.msi`/`.exe`, `.AppImage`/`.deb`)
+**Distribution**
 - [ ] Signed and notarized macOS builds, and a signed Windows installer
 - [ ] Auto-update through Tauri's updater
 
