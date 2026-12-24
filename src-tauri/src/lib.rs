@@ -263,6 +263,12 @@ fn set_click_volume(state: State<'_, AppState>, volume: f32) -> Result<(), Strin
 }
 
 #[tauri::command]
+fn set_isolate(state: State<'_, AppState>, mode: u8) -> Result<(), String> {
+    state.engine()?.set_isolate(shed_engine::engine::Isolate::from_index(mode));
+    Ok(())
+}
+
+#[tauri::command]
 fn engine_status(state: State<'_, AppState>) -> Result<u32, String> {
     Ok(state.engine()?.sample_rate())
 }
@@ -322,6 +328,7 @@ pub fn run() {
             detect_tempo,
             set_clicks,
             set_click_volume,
+            set_isolate,
             library::library_location,
             library::library_list,
             library::library_save,

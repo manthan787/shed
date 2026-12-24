@@ -23,6 +23,8 @@ interface Props {
   onTrainerToggle: () => void;
   onSemitones: (v: number) => void;
   onCents: (v: number) => void;
+  isolate: number;
+  onIsolate: (v: number) => void;
   onVolume: (v: number) => void;
   onNudgeLoop: (edge: "start" | "end", delta: number) => void;
   onClearLoop: () => void;
@@ -45,6 +47,14 @@ interface Props {
 const SPEEDS = [0.5, 0.6, 0.75, 0.9, 1];
 const NUDGE = 0.05;
 const SOURCE: Record<string, string> = { youtube: "YouTube", spotify: "Spotify (matched on YouTube)", file: "File" };
+
+const ISOLATE = [
+  { label: "Off", hint: "The whole band, unfiltered." },
+  { label: "Bass", hint: "Only the low end: follow the bass line." },
+  { label: "Melody", hint: "The middle of the range, where most lead lines sit." },
+  { label: "No bass", hint: "Cuts the low end so voicings come through." },
+  { label: "No centre", hint: "Cancels what’s panned to the middle, often the soloist." },
+];
 
 function Row({ label, value, children }: { label: string; value?: string; children: React.ReactNode }) {
   return (
@@ -100,6 +110,17 @@ export function Inspector(p: Props) {
       <Row label="Fine tune" value={`${p.cents > 0 ? "+" : ""}${p.cents}¢`}>
         <input type="range" min={-50} max={50} value={p.cents} onChange={(e) => p.onCents(Number(e.target.value))} onDoubleClick={() => p.onCents(0)} />
         <p className="insp-hint">For records that aren’t tuned to A440.</p>
+      </Row>
+
+      <Row label="Isolate" value={p.isolate ? ISOLATE[p.isolate].label : "Off"}>
+        <div className="segmented isolate">
+          {ISOLATE.map((m, i) => (
+            <button key={m.label} className={p.isolate === i ? "on" : ""} onClick={() => p.onIsolate(i)} title={m.hint}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <p className="insp-hint">{ISOLATE[p.isolate]?.hint}</p>
       </Row>
 
       <Row label="Cycle" value={p.loop ? `${(p.loop.end - p.loop.start).toFixed(2)} s` : undefined}>

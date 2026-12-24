@@ -5,7 +5,7 @@
 //! changes (load, seek, loop) through a lock-free [`Command`] channel, and
 //! replaced tracks are sent back to a non-real-time thread to be freed.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,6 +14,7 @@ use signalsmith_stretch::Stretch;
 
 use crate::atomic::AtomicF32;
 use crate::click::{clicks_in, Click, ClickSynth};
+use crate::filter::{Isolate, Isolator};
 use crate::synth::Synth;
 
 pub const MIN_SPEED: f32 = 0.1;
@@ -89,6 +90,8 @@ pub struct Shared {
     pub synth_volume: AtomicF32,
     /// Gain of the metronome click (0 mutes it).
     pub click_volume: AtomicF32,
+    /// `Isolate` mode, as its index.
+    pub isolate: AtomicU8,
     /// The frame leaving the renderer (stretcher latency compensated).
     pub position: AtomicU64,
     /// When `position` was last published, in ns since `epoch`.
@@ -116,6 +119,7 @@ impl Default for Shared {
             volume: AtomicF32::new(1.0),
             synth_volume: AtomicF32::new(0.8),
             click_volume: AtomicF32::new(0.7),
+            isolate: AtomicU8::new(0),
             position: AtomicU64::new(0),
             position_at_ns: AtomicU64::new(0),
             output_latency_ns: AtomicU64::new(0),
@@ -154,6 +158,7 @@ pub struct Renderer {
     last_heard: usize,
     clicks: Option<Arc<Vec<Click>>>,
     click: ClickSynth,
+    isolator: Isolator,
 }
 
 impl Renderer {
@@ -184,6 +189,7 @@ impl Renderer {
             last_heard: 0,
             clicks: None,
             click: ClickSynth::new(sample_rate),
+            isolator: Isolator::new(sample_rate),
         }
     }
 
@@ -232,6 +238,12 @@ impl Renderer {
                 .process(&self.input[..k * 2], &mut out[done * 2..(done + n) * 2]);
             done += n;
         }
+
+        // Filter the recording only: clicks and the synth stay full range.
+        self.isolator.set_mode(Isolate::from_index(
+            self.shared.isolate.load(Ordering::Relaxed),
+        ));
+        self.isolator.process(out);
 
         let volume = self.shared.volume.load();
         if volume != 1.0 {

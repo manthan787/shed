@@ -12,6 +12,7 @@ use crossbeam_channel::{bounded, Receiver, Sender};
 use crate::analysis::{Analyzer, KEYS};
 pub use crate::click::Click;
 use crate::decode::{decode_file, resample_stereo, to_stereo};
+pub use crate::filter::Isolate;
 use crate::peaks::{compute_peaks, compute_rms, wave_detail, WaveDetail};
 pub use crate::renderer::GuideNote;
 use crate::renderer::{
@@ -261,6 +262,13 @@ impl Engine {
     /// Linear output gain (1.0 = unity).
     pub fn set_volume(&self, volume: f32) {
         self.shared.volume.store(volume.clamp(0.0, 2.0));
+    }
+
+    /// Filter the recording to bring one part forward.
+    pub fn set_isolate(&self, mode: Isolate) {
+        self.shared
+            .isolate
+            .store(mode.index(), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Loop between two times in seconds, or pass `None` to stop looping.

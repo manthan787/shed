@@ -1269,6 +1269,18 @@ button.icon-only {
   color: var(--text);
   background: var(--g3);
 }
+.segmented.isolate {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+.segmented.isolate button {
+  grid-column: span 2;
+  padding: 3px 4px;
+  white-space: nowrap;
+}
+.segmented.isolate button:nth-child(n + 4) {
+  grid-column: span 3;
+}
 .trainer {
   margin-top: 10px;
   padding: 8px 10px;

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Speed trainer: start slow and step the speed up every few passes of the cycle
+- Isolate: bring forward the bass, the melody range, everything but the bass, or cancel the centre of the mix
+
 - Takes are saved with the song, so they're there when you come back
 - Home screen lists every song you've worked on: sections to scale, tempo, takes and licks, when you last opened it; search and sort
 - Songs button to get back to the list from a song

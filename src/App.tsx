@@ -154,6 +154,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   loopRef.current = { loop, enabled: loopEnabled };
 
   // Speed trainer: counts passes of the cycle and steps the speed up.
+  const [isolate, setIsolate] = useState(0);
   const [trainerOn, setTrainerOn] = useState(false);
   const [passes, setPasses] = useState(0);
   const trainerOnRef = useRef(false);
@@ -288,6 +289,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setSemitones(s.semitones);
       setCents(s.cents);
       setGrid(s.grid ?? []);
+      setIsolate(s.isolate ?? 0);
+      await engine.setIsolate(s.isolate ?? 0);
       setSelectedSegment(null);
       setDetect({ kind: "idle" });
       last.current = { pos: 0, at: performance.now(), playing: false };
@@ -357,8 +360,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
   useEffect(() => {
-    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake });
-  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake]);
+    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate });
+  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate]);
+  useEffect(() => void engine.setIsolate(isolate), [isolate]);
 
   // Metronome: one click per beat of the grid, accented on downbeats.
   useEffect(() => {
@@ -1162,6 +1166,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               onTrainerToggle={() => (trainerOn ? setTrainerOn(false) : startTrainer())}
               onSemitones={setSemitones}
               onCents={setCents}
+              isolate={isolate}
+              onIsolate={setIsolate}
               onVolume={setVolume}
               onNudgeLoop={nudgeLoop}
               takes={takes}

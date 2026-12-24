@@ -16,6 +16,8 @@ export interface Session {
   /** Everything you've recorded over this track, and the take you had open. */
   takes: Take[];
   selectedTake: string | null;
+  /** Isolate filter: 0 off, 1 bass, 2 melody, 3 no bass, 4 no centre. */
+  isolate: number;
 }
 
 /** Where a track came from, for imported audio. */
@@ -49,6 +51,7 @@ export const defaultSession = (): Session => ({
   grid: [],
   takes: [],
   selectedTake: null,
+  isolate: 0,
 });
 
 function read<T>(key: string, fallback: T): T {
