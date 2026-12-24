@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { chordSpans, chordsFromChroma, guessChord, replaceChords, tidyChord } from "./harmony";
+import type { Grid } from "./grid";
+
+const frame = (pcs: number[], bass: number[] = [], w: Record<number, number> = {}) => ({
+  treble: Array.from({ length: 12 }, (_, i) => (pcs.includes(i) ? (w[i] ?? 1) : 0.08)),
+  bass: Array.from({ length: 12 }, (_, i) => (bass.includes(i) ? 1 : 0.05)),
+});
+
+describe("guessChord", () => {
+  it("names common jazz chords", () => {
+    expect(guessChord(frame([2, 5, 9, 0], [2]))?.name).toBe("Dm7");
+    expect(guessChord(frame([7, 11, 2, 5], [7]))?.name).toBe("G7");
+    expect(guessChord(frame([0, 4, 7, 11], [0]))?.name).toBe("Cmaj7");
+    expect(guessChord(frame([11, 2, 5, 9], [11]))?.name).toBe("Bm7♭5");
+  });
+
+  it("uses the bass to choose between readings that share notes", () => {
+    // A C E G: Am7 with A in the bass, C6 with C in the bass.
+    expect(guessChord(frame([9, 0, 4, 7], [9]))?.name).toBe("Am7");
+    expect(guessChord(frame([0, 4, 7, 9], [0]))?.name).toBe("C6");
+  });
+
+  it("writes slash chords when the bass is on another chord tone", () => {
+    expect(guessChord(frame([0, 4, 7], [7]))?.name).toBe("C/G");
+  });
+
+  it("gives up on silence or noise", () => {
+    expect(guessChord({ treble: new Array(12).fill(0), bass: new Array(12).fill(0) })).toBeNull();
+    expect(guessChord({ treble: new Array(12).fill(1), bass: new Array(12).fill(1) })).toBeNull();
+  });
+});
+
+describe("spans and merging", () => {
+  const grid: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+  it("splits 4/4 into half bars", () => {
+    expect(chordSpans(grid, 0, 4, 10)).toEqual([[0, 1], [1, 2], [2, 3], [3, 4]]);
+  });
+  it("merges repeats", () => {
+    const f = frame([2, 5, 9, 0], [2]);
+    const out = chordsFromChroma([[0, 1], [1, 2], [2, 3]], [f, f, frame([7, 11, 2, 5], [7])]);
+    expect(out.map((c) => [c.time, c.name])).toEqual([[0, "Dm7"], [2, "G7"]]);
+  });
+  it("replaces only inside the range", () => {
+    const keep = { id: "k", time: 10, name: "F" };
+    const out = replaceChords([{ id: "x", time: 1, name: "C" }, keep], 0, 5, [{ id: "n", time: 2, name: "D" }]);
+    expect(out.map((c) => c.name)).toEqual(["D", "F"]);
+  });
+});
+
+describe("tidyChord", () => {
+  it("turns typed names into chart spellings", () => {
+    expect(tidyChord("bb7")).toBe("B♭7");
+    expect(tidyChord("F#m7b5")).toBe("F♯m7♭5");
+    expect(tidyChord("Cdim7")).toBe("C°7");
+    expect(tidyChord("Eb-7")).toBe("E♭m7");
+    expect(tidyChord("C7b9/Bb")).toBe("C7♭9/B♭");
+    expect(tidyChord("  ")).toBe("");
+  });
+});
