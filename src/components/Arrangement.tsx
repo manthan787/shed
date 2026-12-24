@@ -66,8 +66,8 @@ interface Props {
   name: string;
   /** Add a section at the playhead. */
   onAddMarker: () => void;
-  /** Turn the cycle into a section. */
-  onSectionFromCycle: () => void;
+  /** Make a section from a range (a dragged span in the section strip, or the cycle). */
+  onSectionFromRange: (start: number, end: number) => void;
   /** A click on a section (Shift: cycle from the selected one through this one). */
   onSectionClick: (id: string, shift: boolean) => void;
   onLoopSection: (id: string) => void;
@@ -117,7 +117,9 @@ type Drag =
   | { kind: "select"; anchor: number }
   | { kind: "edge"; edge: "start" | "end" }
   | { kind: "moveLoop"; offset: number; length: number }
-  | { kind: "marker"; id: string; offset: number; x: number; moved: boolean; shift: boolean }
+  | { kind: "marker"; id: string; offset: number; x: number; moved: boolean }
+  /** In the section strip, away from a boundary: a click selects, a drag draws a new section. */
+  | { kind: "newSection"; anchor: number; x: number; moved: boolean; hit: string | null; shift: boolean }
   | { kind: "segment"; id: string; offset: number; x: number; moved: boolean };
 
 /** Ruler label with enough precision for the tick spacing. */
@@ -167,6 +169,8 @@ export function Arrangement(props: Props) {
   const chips = useRef<{ id: string; x0: number; x1: number }[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  /** A section being drawn in the section strip. */
+  const [draft, setDraft] = useState<{ start: number; end: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const [cursor, setCursor] = useState("default");
   const [detail, setDetail] = useState<{ start: number; end: number; columns: number; data: WaveDetail } | null>(null);
@@ -665,6 +669,19 @@ export function Arrangement(props: Props) {
     }
     return null;
   };
+  /** The section whose start boundary is under x. */
+  const markerEdgeAt = (x: number): Marker | null => {
+    let best: Marker | null = null;
+    let dist = EDGE_PX + 1;
+    for (const m of markers) {
+      const d = Math.abs(tToX(m.time) - x);
+      if (d <= EDGE_PX && d < dist) {
+        best = m;
+        dist = d;
+      }
+    }
+    return best;
+  };
   const loopPart = (x: number): "start" | "end" | "body" | null => {
     if (!loop) return null;
     const x0 = tToX(loop.start);
@@ -734,10 +751,14 @@ export function Arrangement(props: Props) {
     }
     props.onSelectClip(null);
     if (y < MARKER_H) {
-      const m = markerAt(x);
-      if (!m) props.onMarkerSelect(null);
-      else if (!e.shiftKey) props.onMarkerSelect(m.id);
-      if (m) drag.current = { kind: "marker", id: m.id, offset: t - m.time, x, moved: false, shift: e.shiftKey };
+      // Grab a section's left edge to move it; anywhere else, drag to draw a new section.
+      const edge = markerEdgeAt(x);
+      if (edge) {
+        props.onMarkerSelect(edge.id);
+        drag.current = { kind: "marker", id: edge.id, offset: t - edge.time, x, moved: false };
+      } else {
+        drag.current = { kind: "newSection", anchor: snap(t, e.altKey), x, moved: false, hit: markerAt(x)?.id ?? null, shift: e.shiftKey };
+      }
       return;
     }
     props.onMarkerSelect(null);
@@ -772,7 +793,7 @@ export function Arrangement(props: Props) {
     const { x, y } = local(e);
     const d = drag.current;
     if (!d) {
-      if (y < MARKER_H) setCursor(markerAt(x) ? "grab" : "default");
+      if (y < MARKER_H) setCursor(markerEdgeAt(x) ? "ew-resize" : "text");
       else if (y < RULER_Y) setCursor(chipAt(x) ? "grab" : "default");
       else if (y < TOP) {
         const part = loopPart(x);
@@ -810,6 +831,11 @@ export function Arrangement(props: Props) {
       setCursor("grabbing");
       const start = clamp(snap(t - cur.offset, free), 0, duration - cur.length);
       props.onLoopChange({ start, end: start + cur.length });
+    } else if (cur.kind === "newSection") {
+      if (!cur.moved && Math.abs(x - cur.x) <= DRAG_PX) return;
+      cur.moved = true;
+      const s = snap(t, free);
+      setDraft({ start: Math.max(0, Math.min(cur.anchor, s)), end: Math.min(duration, Math.max(cur.anchor, s)) });
     } else if (cur.kind === "marker") {
       if (!cur.moved && Math.abs(x - cur.x) <= DRAG_PX) return;
       cur.moved = true;
@@ -833,7 +859,13 @@ export function Arrangement(props: Props) {
     const d = drag.current;
     drag.current = null;
     if (d?.kind === "pending") props.onSeek(d.t);
-    if (d?.kind === "marker" && !d.moved) props.onSectionClick(d.id, d.shift);
+    if (d?.kind === "marker" && !d.moved) props.onSectionClick(d.id, false);
+    if (d?.kind === "newSection") {
+      if (d.moved && draft) props.onSectionFromRange(draft.start, draft.end);
+      else if (d.hit) props.onSectionClick(d.hit, d.shift);
+      else props.onMarkerSelect(null);
+    }
+    setDraft(null);
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
@@ -889,20 +921,29 @@ export function Arrangement(props: Props) {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => (drag.current = null)}
+        onPointerCancel={() => {
+          drag.current = null;
+          setDraft(null);
+        }}
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
       />
+      {draft && (
+        <div className="section-draft" style={{ left: tToX(draft.start), width: Math.max(2, tToX(draft.end) - tToX(draft.start)), height: MARKER_H - 4 }}>
+          New section
+        </div>
+      )}
+      {markers.length === 0 && !draft && <div className="section-hint" style={{ height: MARKER_H - 1 }}>Drag here to mark a section, or press M at the playhead</div>}
       {(() => {
         // The cycle as a section, unless it already is one.
         const on = (t: number) => markers.some((m) => Math.abs(m.time - t) < 0.05) || Math.abs(duration - t) < 0.05;
         const cycleIsNew = loop && !(on(loop.start) && on(loop.end));
         return cycleIsNew ? (
-          <button className="add-section strong" style={{ height: MARKER_H - 6 }} onClick={props.onSectionFromCycle} title="Make the cycle a section, and name it">
+          <button className="add-section strong" style={{ height: MARKER_H - 6 }} onClick={() => loop && props.onSectionFromRange(loop.start, loop.end)} title="Make the cycle a section, and name it">
             + Make cycle a section
           </button>
         ) : (
-          <button className="add-section" style={{ height: MARKER_H - 6 }} onClick={props.onAddMarker} title="Add a section at the playhead (M). Or drag a cycle in the ruler, then make it a section.">
+          <button className="add-section" style={{ height: MARKER_H - 6 }} onClick={props.onAddMarker} title="Add a section at the playhead (M). Or drag along this strip to mark one.">
             + Section
           </button>
         );

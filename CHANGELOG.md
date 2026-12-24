@@ -3,6 +3,7 @@
 ## Unreleased
 
 **Sections**
+- **Drag along the section strip** to mark a section, like drawing a cycle in the ruler, then name it. Splitting a section leaves the rest with its name. Drag a section's left edge to move where it starts
 - A **+ Section** button in the section strip (or M). With a cycle dragged in the ruler, it becomes **Make cycle a section**, which adds the boundaries and lets you name it
 - Cycle any section any time: the ⟳ button on the selected section, or Shift+1–9. While a section is cycling, clicking another moves the cycle to it; Shift-click cycles from the selected section through the one you click
 

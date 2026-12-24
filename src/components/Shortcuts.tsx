@@ -12,6 +12,8 @@ const GROUPS: [string, [string, string][]][] = [
     ["C", "Turn cycle on or off"],
     ["[ ]", "Set cycle start or end at the playhead"],
     ["M", "Add a section marker at the playhead"],
+    ["Drag along the section strip", "Mark a new section"],
+    ["Drag a section's left edge", "Move where it starts"],
     ["1 – 9", "Jump to section"],
     ["⇧1 – 9", "Cycle a section"],
     ["Click a section", "Go to it (moves the cycle if a section is cycling)"],

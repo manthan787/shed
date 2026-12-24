@@ -731,18 +731,23 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     [selectedMarker, markers, loop, loopEnabled, duration, loopSection, loopSections, seek],
   );
 
-  /** Turn the cycle into a section: boundaries at its start and end, then name it. */
-  const sectionFromCycle = useCallback(() => {
-    if (!loop || !track) return;
-    const near = (t: number) => markers.find((m) => Math.abs(m.time - t) < 0.05);
-    const added: Marker[] = [];
-    const startMarker = near(loop.start) ?? { id: crypto.randomUUID(), time: loop.start, label: "" };
-    if (!near(loop.start)) added.push(startMarker);
-    if (loop.end < duration - 0.05 && !near(loop.end)) added.push({ id: crypto.randomUUID(), time: loop.end, label: "" });
-    if (added.length) setMarkers((ms) => [...ms, ...added].sort((a, b) => a.time - b.time));
-    setSelectedMarker(startMarker.id);
-    setEditingMarker(startMarker.id);
-  }, [loop, track, markers, duration]);
+  /** Make a section from a range: boundaries at its start and end, then name it. */
+  const sectionFromRange = useCallback(
+    (start: number, end: number) => {
+      if (!track || end - start < 0.05) return;
+      const near = (t: number) => markers.find((m) => Math.abs(m.time - t) < 0.05);
+      const added: Marker[] = [];
+      const startMarker = near(start) ?? { id: crypto.randomUUID(), time: start, label: "" };
+      if (!near(start)) added.push(startMarker);
+      // What's left of a section split by the new one keeps its name and colour.
+      const around = [...markers].reverse().find((m) => m.time < end);
+      if (end < duration - 0.05 && !near(end)) added.push({ id: crypto.randomUUID(), time: end, label: around?.label ?? "", ...(around?.color ? { color: around.color } : {}) });
+      if (added.length) setMarkers((ms) => [...ms, ...added].sort((a, b) => a.time - b.time));
+      setSelectedMarker(startMarker.id);
+      setEditingMarker(startMarker.id);
+    },
+    [track, markers, duration],
+  );
 
   const toggleLoop = useCallback(() => {
     if (!loop) return;
@@ -1639,7 +1644,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               <Arrangement
                 name={meta?.title ?? track.name}
                 onAddMarker={() => addMarker()}
-                onSectionFromCycle={sectionFromCycle}
+                onSectionFromRange={sectionFromRange}
                 onSectionClick={clickSection}
                 onLoopSection={loopSection}
                 peaks={track.peaks}
