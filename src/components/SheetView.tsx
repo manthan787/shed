@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Accidental, Beam, Dot, Formatter, Fraction, Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice } from "vexflow/bravura";
-import type { TimedNote } from "../lib/engine";
+import { engine, type TimedNote } from "../lib/engine";
 import type { Grid } from "../lib/grid";
 import { buildSheet, chooseClef, FEELS, toMusicXml, vexKey, type Feel, type NoteValue } from "../lib/notation";
 import { detectKey, instrument, INSTRUMENTS, keyName, transposeFifths, vexKeySpec } from "../lib/keys";
@@ -246,7 +246,7 @@ export function SheetView(p: Props) {
             ))}
           </select>
         </label>
-        <button className="tool" disabled={sheet.measures.length === 0} onClick={() => window.print()} title="Print, or save as PDF from the print dialog">
+        <button className="tool" disabled={sheet.measures.length === 0} onClick={() => void engine.print()} title="Print, or save as PDF from the print dialog">
           Print
         </button>
         <button

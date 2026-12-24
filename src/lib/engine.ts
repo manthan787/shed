@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri, invoke } from "@tauri-apps/api/core";
 
 /** A loaded track, as returned by the Rust engine. */
 export interface Track {
@@ -91,6 +91,8 @@ export const engine = {
   setClickVolume: (volume: number) => invoke<void>("set_click_volume", { volume }),
   /** 0 off, 1 bass, 2 melody, 3 no bass, 4 no centre. */
   setIsolate: (mode: number) => invoke<void>("set_isolate", { mode }),
+  /** Print the page through the native webview (window.print is a no-op in WKWebView). */
+  print: () => (isTauri() ? invoke<void>("print_page") : Promise.resolve(window.print())),
   setGuide: (notes: TimedNote[] | null) => invoke<void>("set_guide", { notes }),
   libraryLocation: () => invoke<string>("library_location"),
   libraryList: () => invoke<unknown[]>("library_list"),

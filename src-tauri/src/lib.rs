@@ -262,6 +262,13 @@ fn set_click_volume(state: State<'_, AppState>, volume: f32) -> Result<(), Strin
     Ok(())
 }
 
+/// Print the page (the lead sheet's print styles show only the score).
+/// WKWebView ignores `window.print()`, so go through the webview.
+#[tauri::command]
+fn print_page(webview: tauri::Webview) -> Result<(), String> {
+    webview.print().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn set_isolate(state: State<'_, AppState>, mode: u8) -> Result<(), String> {
     state.engine()?.set_isolate(shed_engine::engine::Isolate::from_index(mode));
@@ -329,6 +336,7 @@ pub fn run() {
             set_clicks,
             set_click_volume,
             set_isolate,
+            print_page,
             library::library_location,
             library::library_list,
             library::library_save,
