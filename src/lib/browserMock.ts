@@ -97,6 +97,8 @@ function demoLicks() {
   ];
 }
 
+let micSince: number | null = null;
+
 export function installBrowserMock() {
   mockWindows("main");
 
@@ -168,6 +170,22 @@ export function installBrowserMock() {
         case "note_on":
         case "note_off":
           return state.position;
+        case "start_listening":
+          micSince = state.position;
+          return null;
+        case "listening_level":
+          return micSince === null ? null : 0.15 + Math.random() * 0.4;
+        case "stop_listening": {
+          // Play back lick A as if heard: a little late, one note without a clear pitch.
+          micSince = null;
+          return demoLicks()[0].notes.map((n, i) => ({
+            start: n.start + 0.025 + ((i * 5) % 7) * 0.004,
+            end: n.end,
+            pitch: i === 6 ? null : n.pitch,
+            velocity: n.velocity,
+            pass: 0,
+          }));
+        }
         case "chroma": {
           // A ii–V–I–VI loop in C, two chords a bar.
           const prog = [[2, 5, 9, 0], [7, 11, 2, 5], [0, 4, 7, 11], [9, 1, 4, 7]];

@@ -9,7 +9,7 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 ![Shed: a tempo of 112 in 4/4 with bars and beats in the ruler, a cycle over a phrase, a recorded lick on the MIDI track, the same lick written out as a lead sheet with chord symbols, and the keyboard naming a Dm9 chord](docs/screenshot.png)
 <sub>UI shown in browser preview mode with demo data.</sub>
 
-> **Status: early preview (v0.4).** Playback, sections, MIDI, link import, recording licks, tempo, the lead sheet with chords and piano voicings, and timing feedback on MIDI playing all work. Timing feedback from a microphone is next. See the [roadmap](#roadmap).
+> **Status: early preview (v0.4).** Playback, sections, MIDI, link import, recording licks, tempo, the lead sheet with chords and piano voicings, and timing feedback on MIDI playing all work. Timing feedback from a microphone is new and being tuned. See the [roadmap](#roadmap).
 
 ## Features
 
@@ -109,12 +109,11 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Windows and Linux builds, GitHub Releases with installers for every platform
 - [x] Speed trainer
 - [x] Isolate filter: bass, melody, no bass, no centre
-- [x] Playback assessment from MIDI: per-note timing, consistency, swing, latency calibration
+- [x] Playback assessment from MIDI or a microphone: per-note timing, consistency, swing, latency calibration
 - [x] Signed automatic updates
 - [ ] Sync across computers: keep songs, takes, chords and licks in a folder you choose (Google Drive, Dropbox or iCloud then sync it), with a built-in Google Drive option later
 
 **Next**
-- [ ] **Assessment from audio**: score a played-in take from a microphone (onset detection for any instrument, pitch tracking for single-note instruments)
 - [x] Lead sheet: chord symbols, piano grand staff, key signatures, transposing instruments, print/PDF
 - [x] Configurable metronome
 - [ ] Practice routines: exercises generated from licks (all 12 keys, rhythmic displacement, fragments, tempo ladders), scheduled by assessment scores

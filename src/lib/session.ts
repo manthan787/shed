@@ -46,6 +46,8 @@ export interface Settings {
   clickVolume: number;
   /** Metronome pattern: subdivision, swing, which beats click. */
   click: ClickSettings;
+  /** What Record listens to: the MIDI keyboard or the microphone. */
+  recordFrom: "midi" | "mic";
   /** Lead sheet pane: shown, its height, and how rhythms are written. */
   sheetOpen: boolean;
   sheetHeight: number;
@@ -100,7 +102,7 @@ export function loadMeta(path: string): TrackMeta | null {
 export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
 
 export const loadSettings = (): Settings => {
-  const st = read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, click: defaultClick(), sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0, sidebarWidth: 250, folded: [], instrument: "C" });
+  const st = read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, click: defaultClick(), recordFrom: "midi", sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0, sidebarWidth: 250, folded: [], instrument: "C" });
   // 16ths and triplets used to be chosen by hand; now only swing or straight is.
   const feel = st.feel as string;
   if (feel !== "swing8" && feel !== "straight8") st.feel = feel === "sixteenth" ? "straight8" : "swing8";

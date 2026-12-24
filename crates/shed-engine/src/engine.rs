@@ -15,6 +15,8 @@ pub use crate::chroma::Chroma;
 pub use crate::click::{Click, ClickKind};
 use crate::decode::{decode_file, resample_stereo, to_stereo};
 pub use crate::filter::Isolate;
+use crate::listen::HeardNote;
+use crate::mic::Mic;
 use crate::peaks::{compute_peaks, compute_rms, wave_detail, WaveDetail};
 pub use crate::renderer::GuideNote;
 use crate::renderer::{
@@ -52,6 +54,7 @@ pub struct Engine {
     /// The loaded track, kept for analysis (the audio thread has its own Arc).
     track: Mutex<Option<Arc<Track>>>,
     analyzer: Mutex<Analyzer>,
+    mic: Mutex<Option<Mic>>,
     shutdown: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -96,6 +99,7 @@ impl Engine {
             track_frames: Mutex::new(0),
             track: Mutex::new(None),
             analyzer: Mutex::new(Analyzer::new()),
+            mic: Mutex::new(None),
             shutdown: Some(shutdown_tx),
             thread: Some(thread),
         })
@@ -165,22 +169,32 @@ impl Engine {
     /// speed, minus the device output latency, wrapped at the loop. Use it to
     /// timestamp notes played along with the recording.
     pub fn source_time(&self) -> f64 {
-        let sr = self.sample_rate as f64;
-        let pos = self.shared.position.load(Ordering::Relaxed) as f64 / sr;
-        if !self.is_playing() {
-            return pos;
+        self.shared.heard_at(self.sample_rate, self.shared.now_ns())
+    }
+
+    /// Start capturing the default input device (a microphone) to score
+    /// what's played against the recording. Replaces any capture running.
+    pub fn start_listening(&self) -> Result<()> {
+        let mic = Mic::start(self.shared.clone(), self.sample_rate)?;
+        *self.mic.lock().unwrap_or_else(|e| e.into_inner()) = Some(mic);
+        Ok(())
+    }
+
+    /// Stop capturing and return the notes heard, on the recording's timeline.
+    pub fn stop_listening(&self) -> Vec<HeardNote> {
+        match self.mic.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            Some(mic) => mic.finish(),
+            None => vec![],
         }
-        let at = self.shared.position_at_ns.load(Ordering::Relaxed);
-        let latency = self.shared.output_latency_ns.load(Ordering::Relaxed);
-        let elapsed = self.shared.now_ns().saturating_sub(at) as f64 - latency as f64;
-        let speed = self.shared.speed.load() as f64;
-        let mut t = pos + elapsed / 1e9 * speed;
-        let end = self.shared.loop_end.load(Ordering::Relaxed) as f64 / sr;
-        if end > 0.0 && t > end {
-            let start = self.shared.loop_start.load(Ordering::Relaxed) as f64 / sr;
-            t = start + (t - end) % (end - start).max(1e-3);
-        }
-        t.max(0.0)
+    }
+
+    /// Input level while listening (peak, 0..=1), for a meter.
+    pub fn listening_level(&self) -> Option<f32> {
+        self.mic
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|m| m.level())
     }
 
     /// Device output latency in seconds, as reported by the audio driver.

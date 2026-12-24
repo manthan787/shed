@@ -41,6 +41,8 @@ export interface Assessment {
 }
 
 export interface AssessOptions {
+  /** The right note in another octave counts (pitch tracking from a microphone can slip an octave). */
+  octaveFree?: boolean;
   /** The take's playback speed: converts recording time to felt time. */
   speed: number;
   /** Latency calibration, subtracted from every offset (ms). */
@@ -86,7 +88,8 @@ export function assess(reference: TimedNote[], played: TimedNote[], o: AssessOpt
     reference.forEach((r, i) => {
       if (refTaken[i] !== null) return;
       played.forEach((p, j) => {
-        if (playTaken[j] || (samePitch ? p.pitch !== r.pitch : p.pitch === r.pitch)) return;
+        const match = p.unpitched || p.pitch === r.pitch || (o.octaveFree && (p.pitch - r.pitch) % 12 === 0);
+        if (playTaken[j] || (samePitch ? !match : match)) return;
         const d = Math.abs(p.start - r.start);
         if (d <= window) pairs.push([d, i, j]);
       });

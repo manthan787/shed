@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notesIn, Recorder, spanOf } from "./licks";
+import { notesIn, Recorder, spanOf, takesFromHeard } from "./licks";
 
 describe("Recorder", () => {
   it("collects notes into a take on finish", () => {
@@ -35,5 +35,19 @@ describe("helpers", () => {
   it("finds the span", () => {
     expect(spanOf([n(1, 2), n(3, 4)], 0)).toEqual({ start: 1, end: 4 });
     expect(spanOf([])).toBeNull();
+  });
+});
+
+describe("takes from the microphone", () => {
+  it("makes one take per pass and marks unclear pitches", () => {
+    const heard = [
+      { start: 1, end: 1.2, pitch: 62, velocity: 90, pass: 0 },
+      { start: 1.3, end: 1.5, pitch: null, velocity: 80, pass: 0 },
+      { start: 1.02, end: 1.2, pitch: 62, velocity: 90, pass: 1 },
+    ];
+    const takes = takesFromHeard(heard);
+    expect(takes).toHaveLength(2);
+    expect(takes[0][1]).toMatchObject({ pitch: 62, unpitched: true });
+    expect(takes[1][0].unpitched).toBeUndefined();
   });
 });

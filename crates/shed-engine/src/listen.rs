@@ -232,6 +232,10 @@ pub fn heard_notes(mono: &[f32], rate: u32, anchors: &[Anchor]) -> Vec<HeardNote
         ) else {
             continue;
         };
+        // Played while the recording was paused: it doesn't sit anywhere on the timeline.
+        if anchors[ai].speed == 0.0 {
+            continue;
+        }
         out.push(HeardNote {
             start,
             end: if stop > start { stop } else { start + 0.05 },
@@ -314,6 +318,16 @@ mod tests {
         assert_eq!(notes.len(), 2);
         assert_eq!((notes[0].pass, notes[1].pass), (0, 1));
         assert!((notes[0].start - 20.2).abs() < 0.01 && (notes[1].start - 20.2).abs() < 0.01);
+    }
+
+    #[test]
+    fn ignores_notes_played_while_paused() {
+        let anchors = [Anchor {
+            frame: 0,
+            source: 5.0,
+            speed: 0.0,
+        }];
+        assert!(heard_notes(&plucks(&[(0.3, 60.0)], 1.0), RATE, &anchors).is_empty());
     }
 
     #[test]

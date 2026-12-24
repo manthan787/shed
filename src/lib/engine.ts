@@ -40,6 +40,18 @@ export interface TimedNote {
   start: number;
   end: number;
   velocity: number;
+  /** Heard through a microphone without a clear pitch: counts for timing only. */
+  unpitched?: boolean;
+}
+
+/** A note heard through the microphone, on the recording's timeline. */
+export interface HeardNote {
+  start: number;
+  end: number;
+  pitch: number | null;
+  velocity: number;
+  /** Pass of the cycle it was played in. */
+  pass: number;
 }
 
 export interface ImportStatus {
@@ -87,6 +99,10 @@ export const engine = {
   sourceTime: () => invoke<number>("source_time"),
   detectTempo: (start: number, end: number) =>
     invoke<{ bpm: number; beats: number[]; confidence: number } | null>("detect_tempo", { start, end }),
+  /** Listen to the microphone while you play along (asks for permission the first time). */
+  startListening: () => invoke<void>("start_listening"),
+  stopListening: () => invoke<HeardNote[]>("stop_listening"),
+  listeningLevel: () => invoke<number | null>("listening_level"),
   /** Levels: 2 downbeat, 1 beat, 0 subdivision. */
   setClicks: (clicks: { time: number; level: number }[] | null) => invoke<void>("set_clicks", { clicks }),
   setClickVolume: (volume: number) => invoke<void>("set_click_volume", { volume }),

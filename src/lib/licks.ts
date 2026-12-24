@@ -8,6 +8,8 @@ export interface Take {
   notes: TimedNote[];
   /** Playback speed while recording (for display; timing is already normalised). */
   speed: number;
+  /** Played on a MIDI keyboard (the default) or heard through the microphone. */
+  source?: "midi" | "mic";
 }
 
 /** A saved lick. Stored as JSON in the library folder; keep this schema stable. */
@@ -113,4 +115,20 @@ export class Recorder {
     }
     this.active.clear();
   }
+}
+
+/**
+ * Takes from notes heard through the microphone: one per pass of the cycle.
+ * A note without a clear pitch borrows its neighbour's, so it can be drawn,
+ * and is marked to count for timing only.
+ */
+export function takesFromHeard(heard: { start: number; end: number; pitch: number | null; velocity: number; pass: number }[]): TimedNote[][] {
+  const passes = new Map<number, TimedNote[]>();
+  let last = 60;
+  for (const h of [...heard].sort((a, b) => a.pass - b.pass || a.start - b.start)) {
+    if (h.pitch !== null) last = h.pitch;
+    const note: TimedNote = { pitch: h.pitch ?? last, start: h.start, end: h.end, velocity: h.velocity, ...(h.pitch === null && { unpitched: true }) };
+    passes.set(h.pass, [...(passes.get(h.pass) ?? []), note]);
+  }
+  return [...passes.values()].filter((notes) => notes.length > 0);
 }

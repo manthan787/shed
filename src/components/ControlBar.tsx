@@ -13,6 +13,11 @@ interface Props {
   loopEnabled: boolean;
   hasLoop: boolean;
   midiDevices: string[];
+  /** What Record listens to. */
+  recordFrom: "midi" | "mic";
+  onRecordFrom: (r: "midi" | "mic") => void;
+  /** The microphone's level while it listens, else null. */
+  micLevel: number | null;
   recording: boolean;
   libraryOpen: boolean;
   practiceOpen: boolean;
@@ -109,10 +114,21 @@ export function ControlBar(p: Props) {
       </div>
 
       <div className="cb-right">
-        <span className={`midi-status ${midi ? "on" : ""}`} title={midi ? p.midiDevices.join(", ") : "No MIDI device connected"}>
+        <label
+          className={`midi-status input-select ${p.recordFrom === "mic" || midi ? "on" : ""}`}
+          title={p.recordFrom === "mic" ? "Record listens to the microphone" : midi ? `Record listens to ${p.midiDevices.join(", ")}` : "No MIDI device connected"}
+        >
           <span className="dot" />
-          {midi ? p.midiDevices[0] : "No MIDI"}
-        </span>
+          <select value={p.recordFrom} onChange={(e) => p.onRecordFrom(e.target.value as "midi" | "mic")} aria-label="Record from">
+            <option value="midi">{midi ? p.midiDevices[0] : "No MIDI"}</option>
+            <option value="mic">Microphone</option>
+          </select>
+          {p.micLevel !== null && (
+            <span className="mic-meter" aria-hidden>
+              <span style={{ width: `${Math.min(100, Math.sqrt(p.micLevel) * 100)}%` }} />
+            </span>
+          )}
+        </label>
         <button className={`tool ${p.sheetOpen ? "on" : ""}`} onClick={p.onToggleSheet} disabled={!p.hasTrack} title="Lead sheet (N)">
           <SheetIcon /> Sheet
         </button>

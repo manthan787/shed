@@ -243,6 +243,49 @@ async fn detect_tempo(
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HeardNoteDto {
+    start: f64,
+    end: f64,
+    pitch: Option<u8>,
+    velocity: u8,
+    pass: usize,
+}
+
+/// Start listening to the microphone (asks for permission the first time).
+#[tauri::command]
+fn start_listening(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.start_listening().map_err(|e| e.to_string())
+}
+
+/// Stop listening; the notes heard, on the recording's timeline, by pass.
+#[tauri::command]
+async fn stop_listening(state: State<'_, AppState>) -> Result<Vec<HeardNoteDto>, String> {
+    let engine = state.engine()?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .stop_listening()
+            .into_iter()
+            .map(|n| HeardNoteDto {
+                start: n.start,
+                end: n.end,
+                pitch: n.pitch,
+                velocity: n.velocity,
+                pass: n.pass,
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Microphone level while listening, for a meter.
+#[tauri::command]
+fn listening_level(state: State<'_, AppState>) -> Result<Option<f32>, String> {
+    Ok(state.engine()?.listening_level())
+}
+
+#[derive(Serialize)]
 struct ChromaDto {
     treble: [f32; 12],
     bass: [f32; 12],
@@ -374,6 +417,9 @@ pub fn run() {
             set_isolate,
             print_page,
             chroma,
+            start_listening,
+            stop_listening,
+            listening_level,
             library::library_location,
             library::library_list,
             library::library_save,

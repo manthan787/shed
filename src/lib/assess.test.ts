@@ -58,3 +58,17 @@ describe("referenceFor", () => {
     expect(referenceFor(take, [lick("a", 0, 9)])).toBeNull();
   });
 });
+
+describe("microphone takes", () => {
+  const ref = [60, 62, 64].map((pitch, i) => ({ pitch, start: i * 0.5, end: i * 0.5 + 0.4, velocity: 80 }));
+  it("counts an unclear pitch for timing, and an octave slip as right with octaveFree", () => {
+    const played = [
+      { ...ref[0], pitch: 72 }, // an octave up
+      { ...ref[1], start: 0.52, unpitched: true },
+      { ...ref[2], pitch: 65 }, // really wrong
+    ];
+    const a = assess(ref, played, { speed: 1, octaveFree: true });
+    expect(a.results.map((r) => r.verdict)).toEqual(["good", "good", "wrong"]);
+    expect(assess(ref, played, { speed: 1 }).results[0].verdict).toBe("wrong");
+  });
+});

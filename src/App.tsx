@@ -19,6 +19,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { takesFromHeard } from "./lib/licks";
 import { clickTimes, defaultClick } from "./lib/metronome";
 import { appVersion, checkForUpdate, type AvailableUpdate } from "./lib/updates";
 import { chordsFromChroma, chordsFromNotes, replaceChords, transposeChord, type ChordSymbol } from "./lib/harmony";
@@ -163,6 +164,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const sustainOn = useRef(false);
   const [midiDevices, setMidiDevices] = useState<string[]>([]);
   const [settings, setSettings] = useState(loadSettings);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const [typing, setTyping] = useState(false);
   const [typingOctave, setTypingOctave] = useState(60);
 
@@ -202,7 +205,60 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     });
   }
 
+  /** Listening to the microphone for the current recording. */
+  const micOn = useRef(false);
+  const [micLevel, setMicLevel] = useState<number | null>(null);
+  /** End a recording: MIDI takes close at once, microphone takes once the audio is analysed. */
+  const finishRecording = useCallback(() => {
+    recorder.current!.finish();
+    setRecording(false);
+    if (!micOn.current) return;
+    micOn.current = false;
+    setMicLevel(null);
+    void engine
+      .stopListening()
+      .then((heard) => {
+        const passes = takesFromHeard(heard);
+        if (!passes.length) {
+          setNotice("Didn’t hear any notes. Check the microphone is close and the level moves when you play.");
+          return;
+        }
+        let lastId = "";
+        setTakes((ts) => {
+          let index = Math.max(0, ...ts.map((t) => t.index));
+          const fresh = passes.map((notes) => {
+            lastId = crypto.randomUUID();
+            return { id: lastId, index: ++index, notes: transposeNotes(notes, -semitonesRef.current), speed: speedRef.current, source: "mic" as const };
+          });
+          return [...ts, ...fresh];
+        });
+        window.setTimeout(() => setSelectedTake(lastId));
+      })
+      .catch((e) => setError(`Couldn’t read the microphone take: ${e}`));
+  }, []);
+  /** Start a recording from the chosen input. False if the microphone couldn't be opened. */
+  const beginRecording = useCallback(async (): Promise<boolean> => {
+    if (settingsRef.current.recordFrom === "mic") {
+      try {
+        await engine.startListening();
+        micOn.current = true;
+        setMicLevel(0);
+      } catch (e) {
+        setError(`Couldn’t use the microphone: ${e}. If you said no to Shed earlier, allow it in System Settings › Privacy & Security › Microphone.`);
+        return false;
+      }
+    }
+    setRecording(true);
+    return true;
+  }, []);
+
   const duration = track?.duration ?? 0;
+  // The microphone's level while it listens, for the meter by Record.
+  useEffect(() => {
+    if (!recording || micLevel === null) return;
+    const id = window.setInterval(() => void engine.listeningLevel().then((l) => l !== null && setMicLevel(l)), 80);
+    return () => window.clearInterval(id);
+  }, [recording, micLevel === null]);
 
   // ---------- Playhead: engine events at ~30 Hz, interpolated per frame ----------
   const last = useRef({ pos: 0, at: 0, playing: false });
@@ -236,8 +292,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setPlaying(payload.playing);
       // Stopping playback ends a recording.
       if (!payload.playing && recordingRef.current) {
-        recorder.current!.finish();
-        setRecording(false);
+        finishRecording();
       }
       setHeard(payload.keys.length === 88 ? payload.keys : NO_KEYS);
     });
@@ -345,8 +400,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const loadPath = useCallback(async (path: string, newMeta?: TrackMeta) => {
     // A take in progress belongs to the song it was recorded over.
     if (recordingRef.current) {
-      recorder.current!.finish();
-      setRecording(false);
+      finishRecording();
     }
     setLoading(newMeta?.title ?? basename(path));
     setError(null);
@@ -488,8 +542,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   /** Back to the song list. Everything is already saved. */
   const goHome = useCallback(() => {
     if (recordingRef.current) {
-      recorder.current!.finish();
-      setRecording(false);
+      finishRecording();
     }
     engine.pause();
     setLibraryOpen(false);
@@ -576,15 +629,15 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const toggleRecord = useCallback(() => {
     if (!track) return;
     if (recordingRef.current) {
-      recorder.current!.finish();
-      setRecording(false);
+      finishRecording();
       return;
     }
     recorder.current!.setLoopEnd(loopEnabled && loop ? loop.end : null);
     setSelectedLickId(null);
-    setRecording(true);
-    if (!playing) engine.play();
-  }, [track, loop, loopEnabled, playing]);
+    void beginRecording().then((ok) => {
+      if (ok && !playing) void engine.play();
+    });
+  }, [track, loop, loopEnabled, playing, beginRecording, finishRecording]);
 
   useEffect(() => {
     recorder.current!.setLoopEnd(loopEnabled && loop ? loop.end : null);
@@ -597,7 +650,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     const out = new Map<string, { lick: Lick; result: Assessment }>();
     for (const t of takes) {
       const lick = referenceFor(t.notes, songLicks);
-      if (lick) out.set(t.id, { lick, result: assess(lick.notes, t.notes, { speed: t.speed, calibrationMs: settings.calibrationMs, grid }) });
+      if (lick) out.set(t.id, { lick, result: assess(lick.notes, t.notes, { speed: t.speed, calibrationMs: settings.calibrationMs, grid, octaveFree: t.source === "mic" }) });
     }
     return out;
   }, [takes, songLicks, settings.calibrationMs, grid]);
@@ -706,10 +759,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       recorder.current!.setLoopEnd(l.region.end);
       void engine.setLoop([l.region.start, l.region.end]);
       void engine.seek(l.region.start);
-      setRecording(true);
-      void engine.play();
+      void beginRecording().then((ok) => ok && void engine.play());
     },
-    [track, duration],
+    [track, duration, beginRecording],
   );
 
   const deleteTakes = useCallback(
@@ -1288,6 +1340,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         loopEnabled={loopEnabled}
         hasLoop={!!loop}
         midiDevices={midiDevices}
+        recordFrom={settings.recordFrom ?? "midi"}
+        onRecordFrom={(recordFrom) => setSettings((st) => ({ ...st, recordFrom }))}
+        micLevel={micLevel}
         onOpen={openFile}
         onImport={() => setDialog("import")}
         onToStart={() => seek(loopEnabled && loop ? loop.start : 0)}

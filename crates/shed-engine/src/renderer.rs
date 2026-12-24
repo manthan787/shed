@@ -108,6 +108,28 @@ impl Shared {
     pub fn now_ns(&self) -> u64 {
         self.epoch.elapsed().as_nanos() as u64
     }
+
+    /// Where in the recording the listener was at `at_ns` (on the `epoch`
+    /// clock), in seconds: the last published position, moved on at the
+    /// playback speed, less the output latency, wrapped by the loop.
+    pub fn heard_at(&self, sample_rate: u32, at_ns: u64) -> f64 {
+        let sr = sample_rate as f64;
+        let pos = self.position.load(Ordering::Relaxed) as f64 / sr;
+        if !self.playing.load(Ordering::Relaxed) {
+            return pos;
+        }
+        let at = self.position_at_ns.load(Ordering::Relaxed);
+        let latency = self.output_latency_ns.load(Ordering::Relaxed);
+        let elapsed = at_ns.saturating_sub(at) as f64 - latency as f64;
+        let speed = self.speed.load() as f64;
+        let mut t = pos + elapsed / 1e9 * speed;
+        let end = self.loop_end.load(Ordering::Relaxed) as f64 / sr;
+        if end > 0.0 && t > end {
+            let start = self.loop_start.load(Ordering::Relaxed) as f64 / sr;
+            t = start + (t - end) % (end - start).max(1e-3);
+        }
+        t.max(0.0)
+    }
 }
 
 impl Default for Shared {

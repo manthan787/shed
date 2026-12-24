@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Practice**
+- **Record from the microphone**: choose Microphone where your MIDI keyboard's name shows (top right), and Record listens to your instrument instead. Each pass of the cycle becomes a take, scored against the lick like a MIDI take: timing, wrong and missed notes. A note in the wrong octave still counts (pitch tracking can slip an octave), and a note whose pitch isn't clear counts for timing. A level meter shows Shed is hearing you
+
 ## v0.4.0: piano voicings, chords and a better metronome
 
 **Lead sheet**
