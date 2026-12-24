@@ -48,6 +48,16 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 
 ## Getting started
 
+### Installing on macOS
+
+The Mac build isn't signed with an Apple developer certificate yet, so macOS may say Shed "is damaged and can't be opened" or "can't be verified". The app is fine; macOS is reacting to an unsigned download. Drag Shed to Applications, then run this once in Terminal:
+
+```sh
+xattr -cr /Applications/Shed.app
+```
+
+From v0.3 on, Shed updates itself, and your songs, takes and licks are kept.
+
 Prerequisites: [Rust](https://rustup.rs) (stable, 1.94+), [Node.js](https://nodejs.org) 20+, [pnpm](https://pnpm.io), and on macOS the Xcode Command Line Tools.
 
 ```sh
