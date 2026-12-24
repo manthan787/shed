@@ -18,6 +18,8 @@ export interface Session {
   selectedTake: string | null;
   /** Isolate filter: 0 off, 1 bass, 2 melody, 3 no bass, 4 no centre. */
   isolate: number;
+  /** Lead sheet key in fifths, or null to detect it. */
+  sheetKey: number | null;
 }
 
 /** Where a track came from, for imported audio. */
@@ -44,6 +46,8 @@ export interface Settings {
   /** Sidebar width in px and its folded sections. */
   sidebarWidth: number;
   folded: string[];
+  /** Transposing instrument the lead sheet is written for. */
+  instrument: string;
 }
 
 export const defaultSession = (): Session => ({
@@ -57,6 +61,7 @@ export const defaultSession = (): Session => ({
   takes: [],
   selectedTake: null,
   isolate: 0,
+  sheetKey: null,
 });
 
 function read<T>(key: string, fallback: T): T {
@@ -80,7 +85,7 @@ export function loadMeta(path: string): TrackMeta | null {
 }
 export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
 
-export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0, sidebarWidth: 250, folded: [] });
+export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0, sidebarWidth: 250, folded: [], instrument: "C" });
 export const saveSettings = (s: Settings) => localStorage.setItem("shed:settings", JSON.stringify(s));
 
 /** A song you've opened: the home screen lists these. */

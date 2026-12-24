@@ -35,7 +35,6 @@ import { ZoomBar } from "./components/ZoomBar";
 import { TempoPanel, type DetectState } from "./components/TempoPanel";
 // Notation (VexFlow and its fonts) loads the first time the sheet opens.
 const SheetView = lazy(() => import("./components/SheetView").then((m) => ({ default: m.SheetView })));
-import { buildSheet, toMusicXml } from "./lib/notation";
 import {
   beatsBetween,
   fitTaps,
@@ -167,6 +166,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
 
   // Speed trainer: counts passes of the cycle and steps the speed up.
   const [isolate, setIsolate] = useState(0);
+  /** The lead sheet's concert key for this song, or null to detect it. */
+  const [sheetKey, setSheetKey] = useState<number | null>(null);
   const [trainerOn, setTrainerOn] = useState(false);
   const [passes, setPasses] = useState(0);
   const trainerOnRef = useRef(false);
@@ -302,6 +303,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setCents(s.cents);
       setGrid(s.grid ?? []);
       setIsolate(s.isolate ?? 0);
+      setSheetKey(s.sheetKey ?? null);
       await engine.setIsolate(s.isolate ?? 0);
       setSelectedSegment(null);
       setDetect({ kind: "idle" });
@@ -372,8 +374,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
   useEffect(() => {
-    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate });
-  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate]);
+    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey });
+  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey]);
   useEffect(() => void engine.setIsolate(isolate), [isolate]);
 
   // Metronome: one click per beat of the grid, accented on downbeats.
@@ -734,25 +736,21 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
 
   // ---------- Lead sheet ----------
   const toggleSheet = useCallback(() => setSettings((s) => ({ ...s, sheetOpen: !s.sheetOpen })), []);
-  const exportSheet = useCallback(
-    async (opts: { feel: typeof settings.feel; clef: "treble" | "bass" }) => {
-      if (!clip || !track) return;
-      const title = clip.kind === "lick" ? clip.label : `${meta?.title ?? track.name} (transcription)`;
-      const path = await save({
-        title: "Export MusicXML",
-        defaultPath: `${title.replace(/[\\/:*?"<>|]/g, "-")}.musicxml`,
-        filters: [{ name: "MusicXML", extensions: ["musicxml"] }],
-      });
-      if (!path) return;
-      try {
-        await engine.saveTextFile(path, toMusicXml(buildSheet(clip.notes, grid, duration, opts.feel), title, opts.clef));
-        setNotice("Exported MusicXML.");
-      } catch (e) {
-        setError(String(e));
-      }
-    },
-    [clip, track, meta, grid, duration],
-  );
+  const exportSheet = useCallback(async (xml: string, title: string) => {
+    const path = await save({
+      title: "Export MusicXML",
+      defaultPath: `${title.replace(/[\\/:*?"<>|]/g, "-")}.musicxml`,
+      filters: [{ name: "MusicXML", extensions: ["musicxml"] }],
+    });
+    if (!path) return;
+    try {
+      await engine.saveTextFile(path, xml);
+      setNotice("Exported MusicXML.");
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+  const sheetTitle = clip ? (clip.kind === "lick" ? clip.label : `${meta?.title ?? track?.name ?? ""} (transcription)`) : "";
 
   // ---------- Tempo ----------
   const toggleMetronome = useCallback(() => setSettings((s) => ({ ...s, metronome: !s.metronome })), []);
@@ -1353,7 +1351,12 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   height={settings.sheetHeight}
                   onFeel={(feel) => setSettings((st) => ({ ...st, feel }))}
                   onSeek={seek}
-                  onExport={(o) => void exportSheet(o)}
+                  title={sheetTitle}
+                  keyFifths={sheetKey}
+                  onKey={setSheetKey}
+                  instrument={settings.instrument}
+                  onInstrument={(instrument) => setSettings((st) => ({ ...st, instrument }))}
+                  onExport={(xml, title) => void exportSheet(xml, title)}
                   onResize={(sheetHeight) => setSettings((st) => ({ ...st, sheetHeight }))}
                   onClose={toggleSheet}
                 />

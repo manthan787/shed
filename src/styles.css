@@ -2099,3 +2099,77 @@ button.link.danger:hover {
 .sheet-feel button {
   white-space: nowrap;
 }
+
+/* ---------- Lead sheet: key, instrument, print ---------- */
+
+.sheet-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  flex: none;
+}
+.sheet-select select {
+  background: var(--g2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 4px;
+  max-width: 170px;
+}
+.sheet-print-title {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .sheet-body,
+  .sheet-body * {
+    visibility: visible;
+  }
+  .sheet-pane,
+  .sheet-body {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  .sheet-print-title {
+    display: block;
+    color: #000;
+    font: 600 18pt/1.3 -apple-system, "Segoe UI", sans-serif;
+    margin: 0 0 10pt 14px;
+  }
+  .sheet-print-title small {
+    font-weight: 400;
+    font-size: 11pt;
+    color: #444;
+  }
+  .sheet-score svg [fill]:not([fill="none"]),
+  .sheet-score svg text,
+  .sheet-score .sn.now [fill]:not([fill="none"]),
+  .sheet-score .sn.now text {
+    fill: #000 !important;
+  }
+  .sheet-score svg [stroke]:not([stroke="none"]),
+  .sheet-score .sn.now [stroke]:not([stroke="none"]) {
+    stroke: #000 !important;
+  }
+}

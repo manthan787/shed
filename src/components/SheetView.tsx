@@ -2,7 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Accidental, Beam, Dot, Formatter, Fraction, Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice } from "vexflow/bravura";
 import type { TimedNote } from "../lib/engine";
 import type { Grid } from "../lib/grid";
-import { buildSheet, chooseClef, FEELS, vexKey, type Feel, type NoteValue } from "../lib/notation";
+import { buildSheet, chooseClef, FEELS, toMusicXml, vexKey, type Feel, type NoteValue } from "../lib/notation";
+import { detectKey, instrument, INSTRUMENTS, keyName, transposeFifths, vexKeySpec } from "../lib/keys";
+
+const MAJ = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
+const MIN = ["A♭m", "E♭m", "B♭m", "Fm", "Cm", "Gm", "Dm", "Am", "Em", "Bm", "F♯m", "C♯m", "G♯m", "D♯m", "A♯m"];
+/** Key choices: the twelve usual signatures, flats first. */
+const KEY_CHOICES = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
 
 interface Props {
   label: string | null;
@@ -15,7 +21,14 @@ interface Props {
   height: number;
   onFeel: (f: Feel) => void;
   onSeek: (t: number) => void;
-  onExport: (xml: { feel: Feel; clef: "treble" | "bass" }) => void;
+  /** Title for the export and the printed page. */
+  title: string;
+  /** Concert key as fifths, or null to detect it. */
+  keyFifths: number | null;
+  onKey: (fifths: number | null) => void;
+  instrument: string;
+  onInstrument: (id: string) => void;
+  onExport: (xml: string, title: string) => void;
   onResize: (h: number) => void;
   onClose: () => void;
 }
@@ -49,8 +62,16 @@ export function SheetView(p: Props) {
     return () => ro.disconnect();
   }, []);
 
-  const clef = useMemo(() => chooseClef(p.notes), [p.notes]);
-  const sheet = useMemo(() => buildSheet(p.notes, p.grid, p.duration, p.feel), [p.notes, p.grid, p.duration, p.feel]);
+  const inst = instrument(p.instrument);
+  const autoKey = useMemo(() => detectKey(p.notes), [p.notes]);
+  const concertKey = p.keyFifths ?? autoKey?.fifths ?? 0;
+  // The signature doesn't say major or minor: trust detection when it agrees.
+  const minor = autoKey?.fifths === concertKey ? autoKey.minor : false;
+  // Transposing instruments read up from concert pitch, always in treble clef.
+  const fifths = inst.semitones ? transposeFifths(concertKey, inst.semitones) : concertKey;
+  const written = useMemo(() => (inst.semitones ? p.notes.map((n) => ({ ...n, pitch: n.pitch + inst.semitones })) : p.notes), [p.notes, inst.semitones]);
+  const clef = useMemo(() => (inst.semitones ? "treble" : chooseClef(p.notes)), [p.notes, inst.semitones]);
+  const sheet = useMemo(() => buildSheet(written, p.grid, p.duration, p.feel), [written, p.grid, p.duration, p.feel]);
 
   // ---------- Engrave ----------
   useEffect(() => {
@@ -82,6 +103,7 @@ export function SheetView(p: Props) {
       const sig = `${m.beats}/${m.unit}`;
       if (col === 0) {
         stave.addClef(clef);
+        if (fifths !== 0) stave.addKeySignature(vexKeySpec(fifths));
         stave.setMeasure(m.bar);
       }
       if (i === 0 || sig !== prevSig) stave.addTimeSignature(sig);
@@ -91,7 +113,7 @@ export function SheetView(p: Props) {
       const notes = m.values.map((v) => {
         const rest = v.pitches === null;
         const note = new StaveNote({
-          keys: rest ? [clef === "bass" ? "d/3" : "b/4"] : v.pitches!.map(vexKey),
+          keys: rest ? [clef === "bass" ? "d/3" : "b/4"] : v.pitches!.map((pt) => vexKey(pt, fifths, minor)),
           duration: `${v.duration}${rest ? "r" : ""}`,
           dots: v.dots,
           clef,
@@ -101,7 +123,7 @@ export function SheetView(p: Props) {
         return note;
       });
       const voice = new Voice({ numBeats: m.beats, beatValue: m.unit }).setMode(Voice.Mode.SOFT).addTickables(notes);
-      Accidental.applyAccidentals([voice], "C");
+      Accidental.applyAccidentals([voice], vexKeySpec(fifths));
 
       // Triplets: consecutive triplet values within one beat form a group.
       const tuplets: Tuplet[] = [];
@@ -152,7 +174,7 @@ export function SheetView(p: Props) {
       const idx = Array.from({ length: t.n }, (_, k) => k);
       new StaveTie({ firstNote: t.first, lastNote: t.last, firstIndexes: idx, lastIndexes: idx }).setContext(ctx).draw();
     }
-  }, [sheet, clef, width, ready]);
+  }, [sheet, clef, width, ready, fifths, minor]);
 
   // ---------- Follow playback ----------
   useEffect(() => {
@@ -203,7 +225,39 @@ export function SheetView(p: Props) {
           </span>
         )}
         <span className="sheet-spacer" />
-        <button className="tool" disabled={sheet.measures.length === 0} onClick={() => p.onExport({ feel: p.feel, clef })} title="Open in MuseScore, Sibelius, Dorico or Finale">
+        <label className="sheet-select" title="The key sets the signature and how sharps and flats are spelled">
+          <span>Key</span>
+          <select value={p.keyFifths === null ? "auto" : String(p.keyFifths)} onChange={(e) => p.onKey(e.target.value === "auto" ? null : Number(e.target.value))}>
+            <option value="auto">{autoKey ? `Auto: ${keyName(autoKey)}` : "Auto"}</option>
+            {KEY_CHOICES.map((f) => (
+              <option key={f} value={f}>
+                {MAJ[f + 7]} / {MIN[f + 7]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="sheet-select" title="Write it out for a transposing instrument">
+          <span>For</span>
+          <select value={inst.id} onChange={(e) => p.onInstrument(e.target.value)}>
+            {INSTRUMENTS.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="tool" disabled={sheet.measures.length === 0} onClick={() => window.print()} title="Print, or save as PDF from the print dialog">
+          Print
+        </button>
+        <button
+          className="tool"
+          disabled={sheet.measures.length === 0}
+          onClick={() => {
+            const title = inst.semitones ? `${p.title} (${inst.id.startsWith("Bb") ? "B♭" : inst.id.startsWith("Eb") ? "E♭" : inst.id})` : p.title;
+            p.onExport(toMusicXml(sheet, title, clef, { fifths, minor, semitones: inst.semitones, partName: inst.semitones ? inst.label : "Transcription" }), title);
+          }}
+          title="Open in MuseScore, Sibelius, Dorico or Finale"
+        >
           Export MusicXML
         </button>
         <button className="tool" onClick={p.onClose} title="Hide the lead sheet (N)" aria-label="Hide lead sheet">
@@ -218,7 +272,17 @@ export function SheetView(p: Props) {
           if (g) p.onSeek(Number(g.getAttribute("data-t")));
         }}
       >
-        {empty ? <p className="sheet-empty">{empty}</p> : <div className="sheet-score" />}
+        {empty ? (
+          <p className="sheet-empty">{empty}</p>
+        ) : (
+          <>
+            <h1 className="sheet-print-title">
+              {p.title}
+              {inst.semitones ? <small> {inst.label}</small> : null}
+            </h1>
+            <div className="sheet-score" />
+          </>
+        )}
       </div>
     </section>
   );

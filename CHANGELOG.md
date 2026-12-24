@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Lead sheet**
+- Key signatures: Shed detects the key (or choose one) and spells sharps and flats to suit it, with a raised leading tone in minor keys
+- Write it out for B♭, E♭ or F instruments (trumpet, clarinet, tenor, alto, baritone, horn), with the key signature transposed
+- Print, or save as PDF from the print dialog; MusicXML exports keep the key, mode and transposition
+
 **Layout**
 - Practice panel (`P`): licks from this song with their latest scores, how the last pass went, a bar for every pass, and the speed trainer
 - Cleaner sidebar: foldable sections (remembered) with the current value in each header; Playback (speed and volume), Pitch (transpose and fine tune), Isolate, Cycle, Tempo, Takes

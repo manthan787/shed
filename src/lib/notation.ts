@@ -12,6 +12,7 @@
  * reported.
  */
 
+import { spellIn, xmlTranspose } from "./keys";
 import type { TimedNote } from "./engine";
 import { beatsBetween, segmentIndexAt, type Grid } from "./grid";
 
@@ -272,23 +273,17 @@ function splitPiece(p0: number, p1: number, S: number, beats: number, triplet: b
   return out;
 }
 
-// ---------- Pitch spelling (flats, as jazz charts usually spell) ----------
+// ---------- Pitch spelling ----------
 
-const STEP_NAMES = ["c", "d", "e", "f", "g", "a", "b"];
-/** Pitch class → [letter index, alteration], using flats. */
-const SPELL: [number, number][] = [
-  [0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0],
-];
-
-export function spell(pitch: number): { step: string; alter: number; octave: number } {
-  const [li, alter] = SPELL[pitch % 12];
-  return { step: STEP_NAMES[li], alter, octave: Math.floor(pitch / 12) - 1 };
+/** Spell a pitch in a key (default C, where chromatic notes take flats, as jazz charts usually do). */
+export function spell(pitch: number, fifths = 0, minor = false): { step: string; alter: number; octave: number } {
+  return spellIn(pitch, fifths, minor);
 }
 
-/** VexFlow key, e.g. "bb/4". */
-export const vexKey = (pitch: number) => {
-  const s = spell(pitch);
-  return `${s.step}${s.alter < 0 ? "b" : ""}/${s.octave}`;
+/** VexFlow key, e.g. "bb/4" or "f#/5". */
+export const vexKey = (pitch: number, fifths = 0, minor = false) => {
+  const s = spellIn(pitch, fifths, minor);
+  return `${s.step}${s.alter > 0 ? "#".repeat(s.alter) : "b".repeat(-s.alter)}/${s.octave}`;
 };
 
 /** Treble unless the line sits low. */
@@ -306,7 +301,14 @@ const DIVISIONS = 12; // per quarter: fits 16ths, 32nds (6 = 8th...) and triplet
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** A MusicXML 4.0 score (one part) for the sheet. */
-export function toMusicXml(sheet: Sheet, title: string, clef: "treble" | "bass"): string {
+export function toMusicXml(
+  sheet: Sheet,
+  title: string,
+  clef: "treble" | "bass",
+  opts: { fifths?: number; minor?: boolean; semitones?: number; partName?: string } = {},
+): string {
+  const fifths = opts.fifths ?? 0;
+  const transpose = xmlTranspose(opts.semitones ?? 0);
   const lines: string[] = [];
   const out = (s: string) => lines.push(s);
   out('<?xml version="1.0" encoding="UTF-8" standalone="no"?>');
@@ -314,7 +316,7 @@ export function toMusicXml(sheet: Sheet, title: string, clef: "treble" | "bass")
   out('<score-partwise version="4.0">');
   out(`  <work><work-title>${esc(title)}</work-title></work>`);
   out('  <identification><encoding><software>Shed</software></encoding></identification>');
-  out('  <part-list><score-part id="P1"><part-name>Transcription</part-name></score-part></part-list>');
+  out('  <part-list><score-part id="P1"><part-name>${esc(opts.partName ?? "Transcription")}</part-name></score-part></part-list>');
   out('  <part id="P1">');
   let prevSig = "";
   let tiedIn = false;
@@ -323,9 +325,10 @@ export function toMusicXml(sheet: Sheet, title: string, clef: "treble" | "bass")
     const sig = `${m.beats}/${m.unit}`;
     if (idx === 0 || sig !== prevSig) {
       out("      <attributes>");
-      if (idx === 0) out(`        <divisions>${DIVISIONS}</divisions><key><fifths>0</fifths></key>`);
+      if (idx === 0) out(`        <divisions>${DIVISIONS}</divisions><key><fifths>${fifths}</fifths>${opts.minor ? "<mode>minor</mode>" : ""}</key>`);
       out(`        <time><beats>${m.beats}</beats><beat-type>${m.unit}</beat-type></time>`);
       if (idx === 0) out(clef === "bass" ? "        <clef><sign>F</sign><line>4</line></clef>" : "        <clef><sign>G</sign><line>2</line></clef>");
+      if (idx === 0 && transpose) out(`        ${transpose}`);
       out("      </attributes>");
       prevSig = sig;
     }
@@ -337,7 +340,7 @@ export function toMusicXml(sheet: Sheet, title: string, clef: "treble" | "bass")
         if (k > 0) out("        <chord/>");
         if (p === null) out("        <rest/>");
         else {
-          const s = spell(p);
+          const s = spell(p, fifths, opts.minor);
           out(`        <pitch><step>${s.step.toUpperCase()}</step>${s.alter ? `<alter>${s.alter}</alter>` : ""}<octave>${s.octave}</octave></pitch>`);
         }
         out(`        <duration>${dur}</duration>`);

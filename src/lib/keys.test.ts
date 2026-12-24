@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { detectKey, keyName, spellIn, transposeFifths, vexKeySpec, xmlTranspose } from "./keys";
 
-const name = (p: number, f: number) => {
-  const s = spellIn(p, f);
+const name = (p: number, f: number, minor = false) => {
+  const s = spellIn(p, f, minor);
   return `${s.step.toUpperCase()}${s.alter > 0 ? "#".repeat(s.alter) : "b".repeat(-s.alter)}${s.octave}`;
 };
 
@@ -18,6 +18,17 @@ describe("spelling in a key", () => {
     expect(name(63, 1)).toBe("D#4"); // G major
     expect(name(63, 0)).toBe("Eb4"); // C major
     expect(name(66, -1)).toBe("Gb4"); // F major
+  });
+
+  it("keeps notes natural when it can", () => {
+    expect(name(71, -1)).toBe("B4"); // B♮ in F, not C♭
+    expect(name(64, -4)).toBe("E4"); // E♮ in A♭
+  });
+
+  it("raises a minor key's leading tone", () => {
+    expect(name(61, -1, true)).toBe("C#4"); // D minor
+    expect(name(66, -2, true)).toBe("F#4"); // G minor
+    expect(name(61, -1)).toBe("Db4"); // F major
   });
 });
 

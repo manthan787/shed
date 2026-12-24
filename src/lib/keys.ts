@@ -48,24 +48,24 @@ export interface Spelled {
 }
 
 /**
- * Spell a pitch in a key: scale notes as the key spells them; others as a
- * raised lower neighbour in sharp keys, a lowered upper neighbour otherwise.
+ * Spell a pitch in a key: scale notes as the key spells them. Others are
+ * natural when they can be; black keys take sharps in sharp keys and flats
+ * otherwise, except a minor key's leading tone, which is always raised.
  */
-export function spellIn(pitch: number, fifths: number): Spelled {
+export function spellIn(pitch: number, fifths: number, minor = false): Spelled {
   const pc = ((pitch % 12) + 12) % 12;
   const sc = scale(fifths);
   const pcOf = ([li, a]: [number, number]) => (((LETTER_PC[li] + a) % 12) + 12) % 12;
   let found = sc.find((d) => pcOf(d) === pc);
   if (!found) {
-    if (fifths > 0) {
-      const lower = sc.find((d) => pcOf(d) === (pc + 11) % 12);
-      if (lower) found = [lower[0], lower[1] + 1];
-    } else {
-      const upper = sc.find((d) => pcOf(d) === (pc + 1) % 12);
-      if (upper) found = [upper[0], upper[1] - 1];
-    }
+    const white = LETTER_PC.indexOf(pc);
+    const tonicPc = (((fifths * 7) % 12) + 12 + (minor ? 9 : 0)) % 12;
+    const leading = minor && pc === (tonicPc + 11) % 12;
+    if (white >= 0) found = [white, 0];
+    else if (fifths > 0 || leading) found = [LETTER_PC.indexOf((pc + 11) % 12), 1];
+    else found = [LETTER_PC.indexOf((pc + 1) % 12), -1];
   }
-  const [li, alter] = found ?? [0, 0];
+  const [li, alter] = found;
   // The octave follows the letter: B♯3 sounds as C4, C♭4 as B3.
   const octave = Math.floor((pitch - alter) / 12) - 1;
   return { step: LETTERS[li].toLowerCase(), alter, octave };
