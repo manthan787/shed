@@ -18,7 +18,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
-import { chordSpans, chordsFromChroma, replaceChords, type ChordSymbol } from "./lib/harmony";
+import { chordSpans, chordsFromChroma, replaceChords, transposeChord, type ChordSymbol } from "./lib/harmony";
 import { PracticePanel } from "./components/PracticePanel";
 import { assess, referenceFor, type Assessment } from "./lib/assess";
 import { passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
@@ -755,14 +755,14 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     }
   }, []);
   const suggestChords = useCallback(
-    async (from: number, to: number) => {
+    async (from: number, to: number, sharps: boolean) => {
       if (!grid.length) return;
       const spans = chordSpans(grid, from, to, duration);
       if (!spans.length) return;
       setSuggesting(true);
       try {
         const frames = await engine.chroma(spans);
-        const fresh = chordsFromChroma(spans, frames);
+        const fresh = chordsFromChroma(spans, frames).map((c) => (sharps ? { ...c, name: transposeChord(c.name, 0, true) } : c));
         setChords((c) => replaceChords(c, from, to, fresh));
         setNotice(fresh.length ? `Suggested ${fresh.length} ${fresh.length === 1 ? "chord" : "chords"}. Click one to change it.` : "Couldn’t hear clear chords under these bars.");
       } catch (e) {
@@ -1382,7 +1382,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   onExport={(xml, title) => void exportSheet(xml, title)}
                   chords={chords}
                   onChordsChange={setChords}
-                  onSuggestChords={(a, b) => void suggestChords(a, b)}
+                  onSuggestChords={(a, b, sharps) => void suggestChords(a, b, sharps)}
                   suggesting={suggesting}
                   onResize={(sheetHeight) => setSettings((st) => ({ ...st, sheetHeight }))}
                   onClose={toggleSheet}

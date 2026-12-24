@@ -34,7 +34,8 @@ interface Props {
   /** Chord symbols for this song (concert pitch, recording time). */
   chords: ChordSymbol[];
   onChordsChange: (c: ChordSymbol[]) => void;
-  onSuggestChords: (from: number, to: number) => void;
+  /** `sharps`: the key uses sharps, so name roots with them. */
+  onSuggestChords: (from: number, to: number, sharps: boolean) => void;
   suggesting: boolean;
   onResize: (h: number) => void;
   onClose: () => void;
@@ -296,7 +297,7 @@ export function SheetView(p: Props) {
             const ms = sheet.measures;
             const from = ms[0].values[0]?.time ?? 0;
             const last = ms[ms.length - 1].values;
-            p.onSuggestChords(from, last[last.length - 1]?.end ?? from);
+            p.onSuggestChords(from, last[last.length - 1]?.end ?? from, concertKey > 0);
           }}
           title="Listen to the recording under these bars and suggest chord symbols. Click a chord to change it, or above the staff to add one."
         >
