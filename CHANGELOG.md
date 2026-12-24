@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.0: practice, chords and updates
 
 - **Updates**: Shed checks for new versions and offers to update and restart; your songs, takes and licks stay as they are. Updates are signed, and Shed only installs ones signed by the project. (Install this version by hand once; it updates itself from then on.) "Check for updates" is in the shortcuts window (`?`)
 

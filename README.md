@@ -9,7 +9,7 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 ![Shed: a tempo of 112 in 4/4 with bars and beats in the ruler, a cycle over a phrase, a recorded lick on the MIDI track, the same lick written out as a lead sheet, and the keyboard naming a Dm9 chord](docs/screenshot.png)
 <sub>UI shown in browser preview mode with demo data.</sub>
 
-> **Status: early preview (v0.2).** Playback, sections, MIDI, link import, recording licks, tempo and time signatures, and the lead sheet view all work. Timing feedback on your playing is next. See the [roadmap](#roadmap).
+> **Status: early preview (v0.3).** Playback, sections, MIDI, link import, recording licks, tempo, the lead sheet with chords, and timing feedback on MIDI playing all work. Timing feedback from a microphone is next. See the [roadmap](#roadmap).
 
 ## Features
 
