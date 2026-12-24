@@ -19,7 +19,7 @@ import {
   type Session,
 } from "./lib/session";
 import { clamp, formatTime } from "./lib/time";
-import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
+import { SECTION_COLORS, sectionEnd, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
 import { detectKey } from "./lib/keys";
 import { pull, startSync } from "./lib/sync";
@@ -687,7 +687,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       const i = markers.findIndex((m) => m.id === id);
       if (i < 0) return;
       const start = markers[i].time;
-      const end = markers[i + 1]?.time ?? duration;
+      const end = sectionEnd(markers, i, duration);
       setLoop({ start, end });
       setLoopEnabled(true);
       seek(start);
@@ -703,7 +703,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       if (ia < 0 || ib < 0) return;
       const [i0, i1] = ia <= ib ? [ia, ib] : [ib, ia];
       const start = markers[i0].time;
-      setLoop({ start, end: markers[i1 + 1]?.time ?? duration });
+      setLoop({ start, end: sectionEnd(markers, i1, duration) });
       setLoopEnabled(true);
       seek(start);
     },
@@ -723,7 +723,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       }
       setSelectedMarker(id);
       const i = markers.findIndex((m) => m.id === id);
-      const onBoundary = (t: number) => markers.some((m) => Math.abs(m.time - t) < 0.02) || Math.abs(duration - t) < 0.02;
+      const onBoundary = (t: number) =>
+        markers.some((m, j) => Math.abs(m.time - t) < 0.02 || Math.abs(sectionEnd(markers, j, duration) - t) < 0.02) || Math.abs(duration - t) < 0.02;
       const cyclingASection = !!loop && loopEnabled && onBoundary(loop.start) && onBoundary(loop.end);
       if (cyclingASection && i >= 0) loopSection(id);
       else if (i >= 0) seek(markers[i].time);
@@ -731,20 +732,34 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     [selectedMarker, markers, loop, loopEnabled, duration, loopSection, loopSections, seek],
   );
 
-  /** Make a section from a range: boundaries at its start and end, then name it. */
+  /**
+   * Make a section from a range: just that span, the rest of the track left
+   * as it was. Drawn inside a section, it splits it: the part after keeps the
+   * old section's name and colour.
+   */
   const sectionFromRange = useCallback(
     (start: number, end: number) => {
       if (!track || end - start < 0.05) return;
-      const near = (t: number) => markers.find((m) => Math.abs(m.time - t) < 0.05);
-      const added: Marker[] = [];
-      const startMarker = near(start) ?? { id: crypto.randomUUID(), time: start, label: "" };
-      if (!near(start)) added.push(startMarker);
-      // What's left of a section split by the new one keeps its name and colour.
-      const around = [...markers].reverse().find((m) => m.time < end);
-      if (end < duration - 0.05 && !near(end)) added.push({ id: crypto.randomUUID(), time: end, label: around?.label ?? "", ...(around?.color ? { color: around.color } : {}) });
-      if (added.length) setMarkers((ms) => [...ms, ...added].sort((a, b) => a.time - b.time));
-      setSelectedMarker(startMarker.id);
-      setEditingMarker(startMarker.id);
+      let i = -1;
+      markers.forEach((m, j) => {
+        if (m.time <= start + 0.05) i = j;
+      });
+      const host = i >= 0 && sectionEnd(markers, i, duration) > start + 0.05 ? markers[i] : null;
+      const hostEnd = host ? sectionEnd(markers, i, duration) : 0;
+      const reuse = host && Math.abs(host.time - start) < 0.05 ? host : null;
+      const id = reuse?.id ?? crypto.randomUUID();
+      setMarkers((ms) => {
+        let next = ms.map((m) => (m.id === id ? { ...m, end } : m));
+        if (!reuse) next.push({ id, time: start, label: "", end });
+        // The rest of a split section carries on after the new one.
+        if (host && hostEnd > end + 0.05 && !ms.some((m) => Math.abs(m.time - end) < 0.05)) {
+          next.push({ id: crypto.randomUUID(), time: end, label: host.label, ...(host.color !== undefined ? { color: host.color } : {}), ...(host.end !== undefined ? { end: host.end } : {}) });
+        }
+        next = next.sort((a, b) => a.time - b.time);
+        return next;
+      });
+      setSelectedMarker(id);
+      setEditingMarker(id);
     },
     [track, markers, duration],
   );
@@ -1150,7 +1165,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const detectRange = useMemo(() => {
     if (loop) return { start: loop.start, end: loop.end, label: "the cycle" };
     const i = markers.findIndex((m) => m.id === selectedMarker);
-    if (i >= 0) return { start: markers[i].time, end: markers[i + 1]?.time ?? duration, label: markers[i].label || `section ${i + 1}` };
+    if (i >= 0) return { start: markers[i].time, end: sectionEnd(markers, i, duration), label: markers[i].label || `section ${i + 1}` };
     return { start: 0, end: duration, label: "the whole song" };
   }, [loop, markers, selectedMarker, duration]);
 
@@ -1180,7 +1195,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     (markerId: string) => {
       const i = markers.findIndex((m) => m.id === markerId);
       if (i < 0) return;
-      const { grid: next, id } = splitSection(grid, markers[i].time, markers[i + 1]?.time ?? duration, duration);
+      const { grid: next, id } = splitSection(grid, markers[i].time, sectionEnd(markers, i, duration), duration);
       setGrid(next);
       setSelectedSegment(id);
       setSelectedMarker(markerId);
@@ -1239,7 +1254,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const zoomToCycle = useCallback(() => {
     const r = loop ?? (selectedMarker ? (() => {
       const i = markers.findIndex((m) => m.id === selectedMarker);
-      return i >= 0 ? { start: markers[i].time, end: markers[i + 1]?.time ?? duration } : null;
+      return i >= 0 ? { start: markers[i].time, end: sectionEnd(markers, i, duration) } : null;
     })() : null);
     if (r) zoomToRegion(r);
     else if (clip && clip.notes.length) zoomToRegion(clipRegion(clip));
@@ -1667,6 +1682,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   setLoopEnabled(true);
                 }}
                 onMarkerMove={(id, time) => updateMarker(id, { time })}
+                onMarkerEnd={(id, end) => updateMarker(id, { end })}
                 onMarkerSelect={setSelectedMarker}
                 onMarkerRename={(id, label) => updateMarker(id, { label })}
                 onEditMarker={setEditingMarker}

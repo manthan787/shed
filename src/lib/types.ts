@@ -9,6 +9,18 @@ export interface Marker {
   label: string;
   /** Index into SECTION_COLORS. */
   color?: number;
+  /**
+   * Where the section ends, for one marked as a span (drawn in the section
+   * strip). Without it a section runs to the next one, or the end of the track.
+   */
+  end?: number;
+}
+
+/** The end of section `i` (markers sorted by time): its own end, cut short by the next section. */
+export function sectionEnd(markers: Marker[], i: number, duration: number): number {
+  const next = markers[i + 1]?.time ?? duration;
+  const own = markers[i]?.end;
+  return own !== undefined && own > markers[i].time ? Math.min(own, next) : next;
 }
 
 /** The visible time window of the arrangement, in seconds. */

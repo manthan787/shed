@@ -1,6 +1,6 @@
 import type { Verdict } from "../lib/assess";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { markerColor, type Marker, type Region, type View } from "../lib/types";
+import { markerColor, sectionEnd as endOfSection, type Marker, type Region, type View } from "../lib/types";
 import { clamp, css, formatTime } from "../lib/time";
 import { engine, type TimedNote, type WaveDetail } from "../lib/engine";
 import { CycleIcon } from "./Icons";
@@ -99,6 +99,8 @@ interface Props {
   onViewChange: (v: View) => void;
   onLoopChange: (r: Region) => void;
   onMarkerMove: (id: string, time: number) => void;
+  /** Move the end of a section marked as a span. */
+  onMarkerEnd: (id: string, end: number) => void;
   onMarkerSelect: (id: string | null) => void;
   onMarkerRename: (id: string, label: string) => void;
   onEditMarker: (id: string | null) => void;
@@ -119,6 +121,7 @@ type Drag =
   | { kind: "edge"; edge: "start" | "end" }
   | { kind: "moveLoop"; offset: number; length: number }
   | { kind: "marker"; id: string; offset: number; x: number; moved: boolean }
+  | { kind: "markerEnd"; id: string }
   /** In the section strip, away from a boundary: a click selects, a drag draws a new section. */
   | { kind: "newSection"; anchor: number; x: number; moved: boolean; hit: string | null; shift: boolean }
   | { kind: "segment"; id: string; offset: number; x: number; moved: boolean };
@@ -221,7 +224,7 @@ export function Arrangement(props: Props) {
   }, [view.start, view.end, size.w, peaksPerSecond]);
 
   const sectionEnd = useCallback(
-    (i: number) => markers[i + 1]?.time ?? duration,
+    (i: number) => endOfSection(markers, i, duration),
     [markers, duration],
   );
 
@@ -561,17 +564,22 @@ export function Arrangement(props: Props) {
       }
     }
 
-    // Section boundaries through the track.
+    // Section boundaries through the track: each start, and the end of a
+    // section that stops short of the next one.
     markers.forEach((m, i) => {
-      const x = Math.round(tToX(m.time)) + 0.5;
-      if (x < 0 || x > w) return;
-      ctx.strokeStyle = markerColor(m, i);
-      ctx.globalAlpha = 0.55;
-      ctx.beginPath();
-      ctx.moveTo(x, TOP);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      const end = sectionEnd(i);
+      const edges = [m.time, ...(end < (markers[i + 1]?.time ?? duration) - 0.01 ? [end] : [])];
+      for (const t of edges) {
+        const x = Math.round(tToX(t)) + 0.5;
+        if (x < 0 || x > w) continue;
+        ctx.strokeStyle = markerColor(m, i);
+        ctx.globalAlpha = t === m.time ? 0.55 : 0.3;
+        ctx.beginPath();
+        ctx.moveTo(x, TOP);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
     });
 
     // Cycle: bar in the ruler and a wash over the track.
@@ -670,17 +678,26 @@ export function Arrangement(props: Props) {
     }
     return null;
   };
-  /** The section whose start boundary is under x. */
-  const markerEdgeAt = (x: number): Marker | null => {
-    let best: Marker | null = null;
+  /** The section edge under x: any section's start, or the end of one marked as a span. */
+  const markerEdgeAt = (x: number): { marker: Marker; edge: "start" | "end" } | null => {
+    let best: { marker: Marker; edge: "start" | "end" } | null = null;
     let dist = EDGE_PX + 1;
-    for (const m of markers) {
-      const d = Math.abs(tToX(m.time) - x);
-      if (d <= EDGE_PX && d < dist) {
-        best = m;
-        dist = d;
+    markers.forEach((m, i) => {
+      const ds = Math.abs(tToX(m.time) - x);
+      if (ds <= EDGE_PX && ds < dist) {
+        best = { marker: m, edge: "start" };
+        dist = ds;
       }
-    }
+      // An end of its own, short of the next section.
+      const end = sectionEnd(i);
+      if (m.end !== undefined && end < (markers[i + 1]?.time ?? duration) - 0.01) {
+        const de = Math.abs(tToX(end) - x);
+        if (de <= EDGE_PX && de < dist) {
+          best = { marker: m, edge: "end" };
+          dist = de;
+        }
+      }
+    });
     return best;
   };
   const loopPart = (x: number): "start" | "end" | "body" | null => {
@@ -754,9 +771,12 @@ export function Arrangement(props: Props) {
     if (y < MARKER_H) {
       // Grab a section's left edge to move it; anywhere else, drag to draw a new section.
       const edge = markerEdgeAt(x);
-      if (edge) {
-        props.onMarkerSelect(edge.id);
-        drag.current = { kind: "marker", id: edge.id, offset: t - edge.time, x, moved: false };
+      if (edge?.edge === "end") {
+        props.onMarkerSelect(edge.marker.id);
+        drag.current = { kind: "markerEnd", id: edge.marker.id };
+      } else if (edge) {
+        props.onMarkerSelect(edge.marker.id);
+        drag.current = { kind: "marker", id: edge.marker.id, offset: t - edge.marker.time, x, moved: false };
       } else {
         drag.current = { kind: "newSection", anchor: snap(t, e.altKey), x, moved: false, hit: markerAt(x)?.id ?? null, shift: e.shiftKey };
       }
@@ -843,8 +863,15 @@ export function Arrangement(props: Props) {
       setCursor("grabbing");
       const i = markers.findIndex((m) => m.id === cur.id);
       const lo = (markers[i - 1]?.time ?? 0) + 0.01;
-      const hi = (markers[i + 1]?.time ?? duration) - 0.01;
+      const hi = sectionEnd(i) - 0.05;
       props.onMarkerMove(cur.id, clamp(snap(t - cur.offset, free), lo, hi));
+    } else if (cur.kind === "markerEnd") {
+      setCursor("ew-resize");
+      const i = markers.findIndex((m) => m.id === cur.id);
+      if (i < 0) return;
+      const lo = markers[i].time + 0.05;
+      const hi = markers[i + 1]?.time ?? duration;
+      props.onMarkerEnd(cur.id, clamp(snap(t, free), lo, hi));
     } else if (cur.kind === "segment") {
       if (!cur.moved && Math.abs(x - cur.x) <= DRAG_PX) return;
       cur.moved = true;
@@ -937,7 +964,7 @@ export function Arrangement(props: Props) {
       {markers.length === 0 && !draft && <div className="section-hint" style={{ height: MARKER_H - 1 }}>Drag here to mark a section, or press M at the playhead</div>}
       {(() => {
         // The cycle as a section, unless it already is one.
-        const on = (t: number) => markers.some((m) => Math.abs(m.time - t) < 0.05) || Math.abs(duration - t) < 0.05;
+        const on = (t: number) => markers.some((m, j) => Math.abs(m.time - t) < 0.05 || Math.abs(sectionEnd(j) - t) < 0.05) || Math.abs(duration - t) < 0.05;
         const cycleIsNew = loop && !(on(loop.start) && on(loop.end));
         return cycleIsNew ? (
           <button className="add-section strong" style={{ height: MARKER_H - 6 }} onClick={() => loop && props.onSectionFromRange(loop.start, loop.end)} title="Make the cycle a section, and name it">

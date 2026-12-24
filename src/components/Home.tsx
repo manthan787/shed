@@ -3,7 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { engine } from "../lib/engine";
 import { forgetSong, listSongs, loadMeta, loadSession, type SongEntry, type TrackMeta } from "../lib/session";
 import { sigLabel, tempoLabel } from "../lib/grid";
-import { markerColor, type Marker } from "../lib/types";
+import { markerColor, sectionEnd, type Marker } from "../lib/types";
 import type { Lick } from "../lib/licks";
 import { formatTime } from "../lib/time";
 import { FolderIcon, LinkIcon, SearchIcon } from "./Icons";
@@ -228,7 +228,7 @@ function SongRow({ row, missing, onOpen, onForget }: { row: Row; missing: boolea
         <span className="song-strip" aria-label={markers.length ? `${markers.length} sections` : "No sections"}>
           {dur && markers.length > 0 ? (
             markers.map((m, i) => {
-              const end = markers[i + 1]?.time ?? dur;
+              const end = sectionEnd(markers, i, dur);
               return (
                 <i
                   key={m.id}
