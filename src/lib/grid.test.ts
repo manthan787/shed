@@ -58,6 +58,13 @@ describe("beat grid", () => {
     expect(positionAt(out, 11.5, 100)).toMatchObject({ beat: 4 });
   });
 
+  it("retiming just before the grid moves the first segment instead of adding one", () => {
+    const g: Grid = [seg(0.5, 270)];
+    const out = retime(g, 0.08, 60 / 89, 100);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ start: 0.08, bpm: 89 });
+  });
+
   it("gives a section its own tempo and restores it after", () => {
     const g: Grid = [seg(0, 120)];
     const { grid, id } = splitSection(g, 8, 16, 100);

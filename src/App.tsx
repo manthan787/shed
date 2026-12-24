@@ -18,7 +18,7 @@ import {
 } from "./lib/session";
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
-import { Arrangement, type LaneHit, type MidiClip } from "./components/Arrangement";
+import { Arrangement, clipRegion, type LaneHit, type MidiClip } from "./components/Arrangement";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { SaveLickDialog, type LickDetails } from "./components/SaveLickDialog";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
@@ -715,16 +715,22 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     },
     [track, view, duration],
   );
+  const zoomToRegion = useCallback(
+    (r: { start: number; end: number }) => {
+      const pad = Math.max(0.05, (r.end - r.start) * 0.08);
+      setView({ start: Math.max(0, r.start - pad), end: Math.min(duration, r.end + pad) });
+    },
+    [duration],
+  );
   const zoomFit = useCallback(() => setView({ start: 0, end: duration }), [duration]);
   const zoomToCycle = useCallback(() => {
     const r = loop ?? (selectedMarker ? (() => {
       const i = markers.findIndex((m) => m.id === selectedMarker);
       return i >= 0 ? { start: markers[i].time, end: markers[i + 1]?.time ?? duration } : null;
     })() : null);
-    if (!r) return;
-    const pad = (r.end - r.start) * 0.08;
-    setView({ start: Math.max(0, r.start - pad), end: Math.min(duration, r.end + pad) });
-  }, [loop, selectedMarker, markers, duration]);
+    if (r) zoomToRegion(r);
+    else if (clip && clip.notes.length) zoomToRegion(clipRegion(clip));
+  }, [loop, selectedMarker, markers, duration, clip, zoomToRegion]);
 
   const openLaneMenu = useCallback(
     (x: number, y: number, hit: LaneHit) => {
@@ -1084,6 +1090,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onSelectSegment={setSelectedSegment}
                 onEditSegment={editSegment}
                 onSegmentMove={(id, start) => setGrid((g) => updateSegment(g, id, { start }))}
+                onZoomTo={zoomToRegion}
                 clip={clip}
                 lickBoxes={lickBoxes}
                 recording={recording}
@@ -1096,7 +1103,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 span={view.end - view.start}
                 duration={duration}
                 ampZoom={ampZoom}
-                canCycle={!!loop || !!selectedMarker}
+                canCycle={!!loop || !!selectedMarker || !!clip?.notes.length}
                 onZoomIn={() => zoomBy(0.5)}
                 onZoomOut={() => zoomBy(2)}
                 onFit={zoomFit}

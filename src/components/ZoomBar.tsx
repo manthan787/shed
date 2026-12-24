@@ -25,7 +25,7 @@ export function ZoomBar(p: Props) {
       <button onClick={p.onZoomIn} title="Zoom in (⌘=)">+</button>
       <span className="zb-sep" />
       <button onClick={p.onFit} title="Whole song (⌘0)">Fit</button>
-      <button onClick={p.onCycle} disabled={!p.canCycle} title="Zoom to cycle or selected section (Z)">Cycle</button>
+      <button onClick={p.onCycle} disabled={!p.canCycle} title="Zoom to the cycle, the selected section or the take (Z)">Cycle</button>
       <span className="zb-sep" />
       <label className="amp" title="Waveform height (⌥ + scroll)">
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M1 6h1.5M3.5 3v6M6 1v10M8.5 3.5v5M11 6H10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>

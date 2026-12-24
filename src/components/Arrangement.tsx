@@ -74,6 +74,8 @@ interface Props {
   onSelectSegment: (id: string | null) => void;
   onEditSegment: (id: string) => void;
   onSegmentMove: (id: string, start: number) => void;
+  /** Zoom the view to a region (double-clicking a MIDI clip). */
+  onZoomTo: (r: Region) => void;
 }
 
 type Drag =
@@ -108,6 +110,15 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
  * The arrangement: a marker lane with coloured sections, a ruler with the
  * cycle (loop) bar, and the recording drawn as a single region.
  */
+/** The time span a clip covers: its region, or its notes with a little air. */
+export function clipRegion(clip: MidiClip): Region {
+  if (clip.region) return clip.region;
+  const s = Math.min(...clip.notes.map((n) => n.start));
+  const e = Math.max(...clip.notes.map((n) => n.end));
+  const pad = Math.max(0.1, (e - s) * 0.05);
+  return { start: s - pad, end: e + pad };
+}
+
 export function Arrangement(props: Props) {
   const { name, peaks, peaksPerSecond, duration, position, view, loop, loopEnabled, markers, grid } = props;
   /** Tempo chips as drawn, for hit testing. */
@@ -243,8 +254,10 @@ export function Arrangement(props: Props) {
           if (b.time < seg.start - 1e-6 || b.time >= segEnd - 1e-6) continue;
           const x = Math.round(tToX(b.time)) + 0.5;
           const isBar = b.beat === 1;
-          if (!isBar && beatPx < 6) continue;
-          if (isBar && barPx < 3 && (b.bar - 1) % every !== 0) continue;
+          // Thin the grid as you zoom out: beats need room, and only every
+          // Nth bar gets a line when bars are close together.
+          if (!isBar && beatPx < 10) continue;
+          if (isBar && barPx < 14 && (b.bar - 1) % every !== 0) continue;
           ctx.fillStyle = c.grid;
           ctx.globalAlpha = isBar ? ((b.bar - 1) % every === 0 ? 1 : 0.6) : 0.35;
           ctx.fillRect(x - 0.5, TOP, 1, h - TOP);
@@ -424,42 +437,55 @@ export function Arrangement(props: Props) {
       const x1 = tToX(span.end);
       const mhead = 16;
       ctx.save();
-      roundRect(ctx, x0, mTop, Math.max(24, x1 - x0), mH, 4);
+      roundRect(ctx, x0, mTop, Math.max(72, x1 - x0), mH, 4);
       ctx.clip();
       ctx.fillStyle = clip.kind === "live" ? "rgba(255,69,58,0.14)" : c.midiRegion;
-      ctx.fillRect(x0, mTop, Math.max(24, x1 - x0), mH);
+      ctx.fillRect(x0, mTop, Math.max(72, x1 - x0), mH);
       ctx.fillStyle = clip.kind === "live" ? c.rec : c.midiHead;
-      ctx.fillRect(x0, mTop, Math.max(24, x1 - x0), mhead);
+      ctx.fillRect(x0, mTop, Math.max(72, x1 - x0), mhead);
       ctx.fillStyle = clip.kind === "live" ? "#fff" : c.text;
       ctx.font = `600 10.5px ${font}`;
       ctx.fillText(clip.label, Math.max(x0, 0) + 6, mTop + mhead / 2 + 0.5);
       if (clip.notes.length) {
         const pitches = clip.notes.map((n) => n.pitch);
-        let lo = Math.min(...pitches) - 2;
-        let hi = Math.max(...pitches) + 2;
-        if (hi - lo < 14) {
+        let lo = Math.min(...pitches) - 1;
+        let hi = Math.max(...pitches) + 1;
+        if (hi - lo < 12) {
           const midP = (hi + lo) / 2;
-          lo = Math.floor(midP - 7);
-          hi = Math.ceil(midP + 7);
+          lo = Math.floor(midP - 6);
+          hi = Math.ceil(midP + 6);
         }
-        const area = mH - mhead - 6;
-        const rowH = Math.max(1.5, area / (hi - lo + 1));
-        ctx.fillStyle = c.midiNote;
+        const area = mH - mhead - 8;
+        // Rows between 4 and 11 px: notes stay visible, and a short line
+        // doesn't turn into fat blocks.
+        const rowH = Math.min(11, Math.max(4, area / (hi - lo + 1)));
+        const rollTop = mTop + mhead + 4 + Math.max(0, (area - rowH * (hi - lo + 1)) / 2);
+        const yOfPitch = (p: number) => rollTop + (hi - p) * rowH;
+        // A faint line at each C for orientation.
+        ctx.fillStyle = "rgba(255,255,255,0.07)";
+        for (let p = lo; p <= hi; p++) if (p % 12 === 0) ctx.fillRect(x0, Math.round(yOfPitch(p) + rowH) - 0.5, x1 - x0, 1);
         for (const n of clip.notes) {
           const nx0 = tToX(n.start);
-          const nx1 = Math.max(nx0 + 2, tToX(n.end));
+          const nx1 = Math.max(nx0 + 3, tToX(n.end));
           if (nx1 < 0 || nx0 > w) continue;
-          const ny = mTop + mhead + 3 + (hi - n.pitch) * rowH;
-          ctx.globalAlpha = 0.55 + 0.45 * (n.velocity / 127);
-          roundRect(ctx, nx0, ny, nx1 - nx0, Math.max(2, rowH - 1), 1.5);
+          const ny = yOfPitch(n.pitch);
+          const nh = Math.max(3, rowH - 1);
+          ctx.globalAlpha = 0.72 + 0.28 * (n.velocity / 127);
+          roundRect(ctx, nx0, ny, nx1 - nx0, nh, Math.min(2, nh / 2));
+          ctx.fillStyle = c.midiNote;
           ctx.fill();
+          ctx.globalAlpha = 1;
+          if (nx1 - nx0 > 5) {
+            ctx.strokeStyle = "rgba(10,30,16,0.55)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
         }
-        ctx.globalAlpha = 1;
         // Range labels on the clip's left edge.
-        ctx.fillStyle = c.dim;
+        ctx.fillStyle = "rgba(236,237,240,0.55)";
         ctx.font = `500 9px ${font}`;
-        ctx.fillText(noteName(hi), Math.max(x0, 0) + 4, mTop + mhead + 8);
-        ctx.fillText(noteName(lo), Math.max(x0, 0) + 4, mTop + mH - 5);
+        ctx.fillText(noteName(hi), Math.max(x0, 0) + 4, rollTop + rowH / 2);
+        ctx.fillText(noteName(lo), Math.max(x0, 0) + 4, yOfPitch(lo) + rowH / 2);
       }
       ctx.restore();
     }
@@ -602,6 +628,7 @@ export function Arrangement(props: Props) {
     return best;
   };
 
+  const midiTop = () => TOP + (size.h - TOP) - Math.round(Math.max(90, (size.h - TOP) * 0.36));
   const chipAt = (x: number) => chips.current.find((c) => x >= c.x0 && x <= c.x1) ?? null;
   const segmentAtTime = (t: number) => {
     let found: TempoSegment | null = null;
@@ -642,8 +669,7 @@ export function Arrangement(props: Props) {
       else drag.current = { kind: "pending", x, y, t, zone: "ruler" };
       return;
     }
-    const midiTop = TOP + (size.h - TOP) - Math.round(Math.max(90, (size.h - TOP) * 0.36));
-    if (y >= midiTop) {
+    if (y >= midiTop()) {
       const box = props.lickBoxes.find((b) => t >= b.region.start && t <= b.region.end);
       if (box) {
         props.onSelectLick(box.id);
@@ -732,6 +758,9 @@ export function Arrangement(props: Props) {
     } else if (y < RULER_Y) {
       const chip = chipAt(x);
       if (chip) props.onEditSegment(chip.id);
+    } else if (y >= midiTop() && props.clip && props.clip.notes.length) {
+      const r = clipRegion(props.clip);
+      if (x >= tToX(r.start) - 4 && x <= Math.max(tToX(r.end), tToX(r.start) + 72)) props.onZoomTo(r);
     }
   };
 

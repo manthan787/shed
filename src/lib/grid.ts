@@ -157,6 +157,12 @@ function fitIndexed(pts: { i: number; t: number }[]) {
 export function retime(g: Grid, beat: number, periodSecs: number, duration: number): Grid {
   const bpm = Math.round((60 / periodSecs) * 100) / 100;
   const i = segmentIndexAt(g, beat);
+  // Just before the grid starts (tapping or detecting from the top): that's
+  // the first segment, starting a little earlier, not a new one.
+  if (i < 0 && g[0] && g[0].start - beat < Math.max(period(g[0]), periodSecs) * 4) {
+    const sig = { beats: g[0].beats, unit: g[0].unit };
+    return g.map((x, j) => (j === 0 ? { ...x, ...sig, bpm, start: beat } : x));
+  }
   if (i < 0) {
     const sig = g[0] ? { beats: g[0].beats, unit: g[0].unit } : DEFAULT_SIG;
     return sorted([...g, { id: newId(), start: beat, bpm, ...sig }]);
