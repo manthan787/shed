@@ -338,7 +338,14 @@ export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boo
       .map((x, i) => ({ ...x, start: x.start + 0.018 + ((i * 7) % 5) * 0.006, end: x.end + 0.02 }))
       .filter((_, i) => i !== 9)
       .map((x, i) => (i === 4 ? { ...x, pitch: x.pitch + 1 } : i === 12 ? { ...x, start: x.start - 0.085 } : x));
-    s.takes = [{ id: "p1", index: 1, notes: played, speed: 0.6 }];
+    // The same lick in a few more keys (around the circle of fourths): stronger in some than others.
+    const inKey = (drop: number[]) => ref.filter((_, i) => !drop.includes(i)).map((x) => ({ ...x, start: x.start + 0.012 }));
+    s.takes = [
+      { id: "p1", index: 1, notes: played, speed: 0.6, semitones: 0 },
+      { id: "p2", index: 2, notes: inKey([]), speed: 0.6, semitones: 5 },
+      { id: "p3", index: 3, notes: inKey([2, 5, 8, 11]), speed: 0.6, semitones: -2 },
+      { id: "p4", index: 4, notes: inKey([1, 3, 4, 6, 7, 9, 10]), speed: 0.6, semitones: 3 },
+    ];
     s.selectedTake = "p1";
     localStorage.setItem(key, JSON.stringify(s));
   }

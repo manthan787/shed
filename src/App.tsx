@@ -21,6 +21,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { detectKey } from "./lib/keys";
 import { pull, startSync } from "./lib/sync";
 import { takesFromHeard } from "./lib/licks";
 import { clickTimes, defaultClick } from "./lib/metronome";
@@ -29,7 +30,7 @@ import { chordsFromChroma, chordsFromNotes, replaceChords, transposeChord, type 
 import { nameChord } from "./lib/chords";
 import { PracticePanel } from "./components/PracticePanel";
 import { assess, referenceFor, type Assessment } from "./lib/assess";
-import { passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
+import { keyPlan, keyStep, passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
 import { Arrangement, clipRegion, type LaneHit, type MidiClip } from "./components/Arrangement";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { SaveLickDialog, type LickDetails } from "./components/SaveLickDialog";
@@ -199,17 +200,23 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const semitonesRef = useRef(0);
   const recorder = useRef<Recorder | null>(null);
   if (!recorder.current) {
-    recorder.current = new Recorder((notes) => {
-      // Store notes in the recording's key, whatever transposition you heard.
-      const normalised = transposeNotes(notes, -semitonesRef.current);
-      const id = crypto.randomUUID();
-      setTakes((ts) => [...ts, { id, index: Math.max(0, ...ts.map((t) => t.index)) + 1, notes: normalised, speed: speedRef.current }]);
-      setSelectedTake(id);
-    });
+    recorder.current = new Recorder(
+      (notes, shift = semitonesRef.current) => {
+        // Store notes in the recording's key, whatever transposition you heard
+        // (as it was when the pass began: a routine may have moved on since).
+        const normalised = transposeNotes(notes, -shift);
+        const id = crypto.randomUUID();
+        setTakes((ts) => [...ts, { id, index: Math.max(0, ...ts.map((t) => t.index)) + 1, notes: normalised, speed: speedRef.current, semitones: shift }]);
+        setSelectedTake(id);
+      },
+      () => semitonesRef.current,
+    );
   }
 
   /** Listening to the microphone for the current recording. */
   const micOn = useRef(false);
+  /** The transposition at the start of each pass while the microphone listens. */
+  const micKeys = useRef<number[]>([]);
   const [micLevel, setMicLevel] = useState<number | null>(null);
   /** End a recording: MIDI takes close at once, microphone takes once the audio is analysed. */
   const finishRecording = useCallback(() => {
@@ -222,6 +229,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       .stopListening()
       .then((heard) => {
         const passes = takesFromHeard(heard);
+        const keys = micKeys.current;
         if (!passes.length) {
           setNotice("Didn’t hear any notes. Check the microphone is close and the level moves when you play.");
           return;
@@ -229,9 +237,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         let lastId = "";
         setTakes((ts) => {
           let index = Math.max(0, ...ts.map((t) => t.index));
-          const fresh = passes.map((notes) => {
+          const fresh = passes.map(({ pass, notes }) => {
             lastId = crypto.randomUUID();
-            return { id: lastId, index: ++index, notes: transposeNotes(notes, -semitonesRef.current), speed: speedRef.current, source: "mic" as const };
+            const shift = keys[Math.min(pass, keys.length - 1)] ?? semitonesRef.current;
+            return { id: lastId, index: ++index, notes: transposeNotes(notes, -shift), speed: speedRef.current, source: "mic" as const, semitones: shift };
           });
           return [...ts, ...fresh];
         });
@@ -245,6 +254,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       try {
         await engine.startListening();
         micOn.current = true;
+        micKeys.current = [semitonesRef.current];
         setMicLevel(0);
       } catch (e) {
         setError(`Couldn’t use the microphone: ${e}. If you said no to Shed earlier, allow it in System Settings › Privacy & Security › Microphone.`);
@@ -289,8 +299,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   useEffect(() => {
     const unlisten = listen<PlaybackEvent>("playback", ({ payload }) => {
       const { loop: lp, enabled } = loopRef.current;
-      if (trainerOnRef.current && enabled && lp && payload.playing && last.current.playing && wrapped(last.current.pos, payload.position, lp))
-        setPasses((n) => n + 1);
+      const wrap = enabled && lp && payload.playing && last.current.playing && wrapped(last.current.pos, payload.position, lp);
+      if (wrap && micOn.current) micKeys.current.push(semitonesRef.current);
+      if (wrap && trainerOnRef.current) setPasses((n) => n + 1);
       last.current = { pos: payload.position, at: performance.now(), playing: payload.playing };
       setPlaying(payload.playing);
       // Stopping playback ends a recording.
@@ -546,24 +557,50 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     };
   }, [loadPath]);
 
-  // ---------- Speed trainer ----------
+  // ---------- Routines: speed ladder, all 12 keys ----------
+  /** All 12 keys: the transposition you started from and the order of keys this run. */
+  const keyRun = useRef<{ base: number; plan: number[] } | null>(null);
   const startTrainer = useCallback(() => {
     if (!loop) return;
     setPasses(0);
-    setTrainerOn(true);
     setLoopEnabled(true);
-    setSpeed(settings.trainer.from);
-  }, [loop, settings.trainer.from]);
+    if ((settings.trainer.mode ?? "speed") === "keys") {
+      keyRun.current = { base: semitonesRef.current, plan: keyPlan(settings.trainer.keyOrder ?? "fourths", Date.now()) };
+    } else {
+      keyRun.current = null;
+      setSpeed(settings.trainer.from);
+    }
+    setTrainerOn(true);
+  }, [loop, settings.trainer]);
+  const stopTrainer = useCallback(() => {
+    setTrainerOn(false);
+    // Back to the key you started in.
+    if (keyRun.current) setSemitones(keyRun.current.base);
+    keyRun.current = null;
+  }, []);
   useEffect(() => {
     if (!trainerOn) return;
+    const run = keyRun.current;
+    if (run) {
+      const step = keyStep(settings.trainer, passes);
+      if (step === null) {
+        setNotice("All 12 keys done. Back to the original key.");
+        stopTrainer();
+      } else setSemitones(run.base + run.plan[step]);
+      return;
+    }
     const next = trainerSpeed(settings.trainer, passes);
     setSpeed(next);
     if (passes > 0 && passesToNextStep(settings.trainer, passes) === null && passesToNextStep(settings.trainer, passes - 1) !== null)
       setNotice(`Speed trainer reached ${Math.round(next * 100)}%.`);
-  }, [trainerOn, passes, settings.trainer]);
+  }, [trainerOn, passes, settings.trainer, stopTrainer]);
+  // The microphone's takes are split by pass later: remember each pass's key now.
+  useEffect(() => {
+    if (micOn.current && micKeys.current.length) micKeys.current[micKeys.current.length - 1] = semitones;
+  }, [semitones]);
   // No cycle, no trainer.
   useEffect(() => {
-    if (!loop || !loopEnabled) setTrainerOn(false);
+    if (!loop || !loopEnabled) stopTrainer();
   }, [loop, loopEnabled]);
 
   // ---------- Engine sync & persistence ----------
@@ -712,6 +749,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   // The notes shown on the MIDI track and played by "Hear notes".
   // Assessment: each take against the lick it overlaps.
   const songLicks = useMemo(() => (track ? licks.filter((l) => l.song.path === track.path) : []), [licks, track]);
+  /** The song's key, from its licks, for naming keys in routines. */
+  const homeKey = useMemo(() => detectKey(songLicks.flatMap((l) => l.notes)), [songLicks]);
   const assessments = useMemo(() => {
     const out = new Map<string, { lick: Lick; result: Assessment }>();
     for (const t of takes) {
@@ -1467,9 +1506,17 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               loopEnabled={loopEnabled}
               onSpeed={(v) => {
                 setSpeed(v);
-                setTrainerOn(false);
+                // Taking over the speed ends a speed ladder; the keys routine doesn't mind.
+                if (!keyRun.current) setTrainerOn(false);
               }}
-              onSemitones={setSemitones}
+              onSemitones={(v) => {
+                setSemitones(v);
+                // Choosing a key yourself ends the keys routine (and keeps your choice).
+                if (keyRun.current) {
+                  keyRun.current = null;
+                  setTrainerOn(false);
+                }
+              }}
               onCents={setCents}
               isolate={isolate}
               onIsolate={setIsolate}
@@ -1643,7 +1690,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 trainerPasses={passes}
                 hasCycle={!!loop}
                 onTrainerChange={(t) => setSettings((st) => ({ ...st, trainer: t }))}
-                onTrainerToggle={() => (trainerOn ? setTrainerOn(false) : startTrainer())}
+                onTrainerToggle={() => (trainerOn ? stopTrainer() : startTrainer())}
+                routineKey={trainerOn && keyRun.current ? semitones - keyRun.current.base : null}
+                homeKey={homeKey}
+                keyStepIndex={trainerOn && keyRun.current ? keyStep(settings.trainer, passes) : null}
                 onClose={() => setPanel(null)}
               />
             )}

@@ -7,6 +7,7 @@
 - A song synced from another computer whose audio isn't here yet offers to download it again (YouTube and Spotify imports) or to find the file
 
 **Practice**
+- **All 12 keys**: the speed trainer is now **Routine**, with a second mode that moves the record itself through all 12 keys (circle of fourths, half steps or random), a few passes in each, while you play along. It returns to the original key when it's done. Every take remembers the key it was played in, and a grid under "How it went" shows your best pass in each key, so weak keys stand out
 - **Record from the microphone**: choose Microphone where your MIDI keyboard's name shows (top right), and Record listens to your instrument instead. Each pass of the cycle becomes a take, scored against the lick like a MIDI take: timing, wrong and missed notes. A note in the wrong octave still counts (pitch tracking can slip an octave), and a note whose pitch isn't clear counts for timing. A level meter shows Shed is hearing you
 
 ## v0.4.0: piano voicings, chords and a better metronome

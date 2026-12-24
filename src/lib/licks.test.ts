@@ -47,7 +47,8 @@ describe("takes from the microphone", () => {
     ];
     const takes = takesFromHeard(heard);
     expect(takes).toHaveLength(2);
-    expect(takes[0][1]).toMatchObject({ pitch: 62, unpitched: true });
-    expect(takes[1][0].unpitched).toBeUndefined();
+    expect(takes[0].notes[1]).toMatchObject({ pitch: 62, unpitched: true });
+    expect(takes[1].notes[0].unpitched).toBeUndefined();
+    expect(takes.map((t) => t.pass)).toEqual([0, 1]);
   });
 });

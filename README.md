@@ -107,7 +107,7 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Lead sheet view with swing-aware notation and MusicXML export
 - [x] Song library on the home screen; takes saved with each song
 - [x] Windows and Linux builds, GitHub Releases with installers for every platform
-- [x] Speed trainer
+- [x] Speed trainer and all-12-keys routine
 - [x] Isolate filter: bass, melody, no bass, no centre
 - [x] Playback assessment from MIDI or a microphone: per-note timing, consistency, swing, latency calibration
 - [x] Signed automatic updates
@@ -117,7 +117,8 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 **Next**
 - [x] Lead sheet: chord symbols, piano grand staff, key signatures, transposing instruments, print/PDF
 - [x] Configurable metronome
-- [ ] Practice routines: exercises generated from licks (all 12 keys, rhythmic displacement, fragments, tempo ladders), scheduled by assessment scores
+- [x] Practice routines: speed ladder, the lick through all 12 keys with a score per key
+- [ ] More routines: rhythmic displacement, fragments, and a daily plan built from your weakest licks and keys
 - [ ] Spectrogram lane under the waveform
 - [ ] Take folders for overlapping takes
 

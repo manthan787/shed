@@ -10,6 +10,8 @@ export interface Take {
   speed: number;
   /** Played on a MIDI keyboard (the default) or heard through the microphone. */
   source?: "midi" | "mic";
+  /** How far the recording was transposed while it was played (the key you played it in). */
+  semitones?: number;
 }
 
 /** A saved lick. Stored as JSON in the library folder; keep this schema stable. */
@@ -66,7 +68,13 @@ export class Recorder {
   private lastTime = -Infinity;
   private loopEnd: number | null = null;
 
-  constructor(private onTake: (notes: TimedNote[]) => void) {}
+  /** `context` is read at each pass's first note (e.g. the transposition then) and handed to `onTake`. */
+  private passContext: number | undefined;
+
+  constructor(
+    private onTake: (notes: TimedNote[], context?: number) => void,
+    private context?: () => number,
+  ) {}
 
   setLoopEnd(end: number | null) {
     this.loopEnd = end;
@@ -74,6 +82,7 @@ export class Recorder {
 
   noteOn(pitch: number, velocity: number, time: number) {
     this.checkWrap(time);
+    if (this.notes.length === 0 && this.active.size === 0) this.passContext = this.context?.();
     this.active.set(pitch, { start: time, velocity });
   }
 
@@ -94,7 +103,7 @@ export class Recorder {
   /** End the current take (e.g. playback stopped). */
   finish() {
     this.closeActive(this.lastTime);
-    if (this.notes.length) this.onTake(this.notes.sort((a, b) => a.start - b.start));
+    if (this.notes.length) this.onTake(this.notes.sort((a, b) => a.start - b.start), this.passContext);
     this.notes = [];
     this.lastTime = -Infinity;
   }
@@ -103,7 +112,7 @@ export class Recorder {
     if (time < this.lastTime - 0.25) {
       // Held notes end at the loop boundary of the pass they belong to.
       this.closeActive(this.loopEnd ?? this.lastTime);
-      if (this.notes.length) this.onTake(this.notes.sort((a, b) => a.start - b.start));
+      if (this.notes.length) this.onTake(this.notes.sort((a, b) => a.start - b.start), this.passContext);
       this.notes = [];
     }
     this.lastTime = time;
@@ -122,7 +131,7 @@ export class Recorder {
  * A note without a clear pitch borrows its neighbour's, so it can be drawn,
  * and is marked to count for timing only.
  */
-export function takesFromHeard(heard: { start: number; end: number; pitch: number | null; velocity: number; pass: number }[]): TimedNote[][] {
+export function takesFromHeard(heard: { start: number; end: number; pitch: number | null; velocity: number; pass: number }[]): { pass: number; notes: TimedNote[] }[] {
   const passes = new Map<number, TimedNote[]>();
   let last = 60;
   for (const h of [...heard].sort((a, b) => a.pass - b.pass || a.start - b.start)) {
@@ -130,5 +139,5 @@ export function takesFromHeard(heard: { start: number; end: number; pitch: numbe
     const note: TimedNote = { pitch: h.pitch ?? last, start: h.start, end: h.end, velocity: h.velocity, ...(h.pitch === null && { unpitched: true }) };
     passes.set(h.pass, [...(passes.get(h.pass) ?? []), note]);
   }
-  return [...passes.values()].filter((notes) => notes.length > 0);
+  return [...passes.entries()].filter(([, notes]) => notes.length > 0).map(([pass, notes]) => ({ pass, notes }));
 }

@@ -1,6 +1,7 @@
 import { timingSummary, type Assessment } from "../lib/assess";
 import type { Lick, Take } from "../lib/licks";
-import { passesToNextStep, trainerSpeed, type TrainerSettings } from "../lib/trainer";
+import { keyPlan, passesToNextKey, passesToNextStep, trainerSpeed, type KeyOrder, type TrainerSettings } from "../lib/trainer";
+import { keyName, transposeFifths, type Key } from "../lib/keys";
 
 interface Props {
   /** Licks saved from this song. */
@@ -20,7 +21,22 @@ interface Props {
   hasCycle: boolean;
   onTrainerChange: (t: TrainerSettings) => void;
   onTrainerToggle: () => void;
+  /** Keys routine running: the current offset from the record's key, and which of the 12 it is. */
+  routineKey: number | null;
+  keyStepIndex: number | null;
+  /** The song's key, to name the keys (null: offsets instead). */
+  homeKey: Key | null;
   onClose: () => void;
+}
+
+/** A key's name `offset` half steps from the record's, or the offset itself. */
+function keyLabel(home: Key | null, offset: number): string {
+  if (!home) return offset === 0 ? "Original" : `${offset > 0 ? "+" : "−"}${Math.abs(offset)}`;
+  // Chart style: "Dm", "E♭", "F♯m".
+  return keyName({ fifths: transposeFifths(home.fifths, offset), minor: home.minor })
+    .replace("#", "♯")
+    .replace(/ minor$/, "m")
+    .replace(/ major$/, "");
 }
 
 /** The practice side panel: speed trainer, licks to practise, and how the last take went. */
@@ -78,10 +94,11 @@ export function PracticePanel(p: Props) {
             <p className="insp-hint">Record over a saved lick and each pass is scored here, note by note.</p>
           )}
           {selected && <PassStrip {...p} lickId={selected.lick.id} />}
+          {selected && <KeyGrid {...p} lickId={selected.lick.id} />}
         </section>
 
         <section className="pr-section">
-          <SpeedTrainer {...p} />
+          <Routine {...p} />
         </section>
       </div>
     </aside>
@@ -130,42 +147,126 @@ function Pct({ value, onChange, min, max, label }: { value: number; onChange: (v
   );
 }
 
-function SpeedTrainer(p: Props) {
+const ORDERS: { id: KeyOrder; label: string }[] = [
+  { id: "fourths", label: "Circle of fourths" },
+  { id: "chromatic", label: "Half steps" },
+  { id: "random", label: "Random" },
+];
+
+/** Routines over the cycle: a speed ladder, or the lick through all 12 keys. */
+function Routine(p: Props) {
   const t = p.trainer;
+  const mode = t.mode ?? "speed";
   const set = (patch: Partial<TrainerSettings>) => p.onTrainerChange({ ...t, ...patch });
   const next = passesToNextStep(t, p.trainerPasses);
+  const nextKey = passesToNextKey(t, p.trainerPasses);
+  const keyEvery = t.keyEvery ?? 2;
   return (
     <div className={`trainer ${p.trainerOn ? "on" : ""}`}>
       <div className="trainer-head">
-        <h3>Speed trainer</h3>
+        <h3>Routine</h3>
         <button className={p.trainerOn ? "on" : ""} onClick={p.onTrainerToggle} disabled={!p.hasCycle && !p.trainerOn}>
           {p.trainerOn ? "Stop" : "Start"}
         </button>
       </div>
-      <div className="trainer-form">
-        From <Pct label="Start speed" value={t.from} min={25} max={150} onChange={(from) => set({ from })} />% to{" "}
-        <Pct label="Target speed" value={t.to} min={25} max={150} onChange={(to) => set({ to })} />%, up{" "}
-        <Pct label="Step" value={t.step} min={1} max={25} onChange={(step) => set({ step })} />% every{" "}
-        <input
-          className="trainer-num"
-          type="number"
-          aria-label="Passes per step"
-          min={1}
-          max={16}
-          value={t.every}
-          onChange={(e) => set({ every: Math.min(16, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
-        />{" "}
-        {t.every === 1 ? "pass" : "passes"}.
+      <div className="segmented routine-mode" role="radiogroup" aria-label="Routine">
+        {(
+          [
+            ["speed", "Speed ladder"],
+            ["keys", "All 12 keys"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} role="radio" aria-checked={mode === id} className={mode === id ? "on" : ""} disabled={p.trainerOn} onClick={() => set({ mode: id })}>
+            {label}
+          </button>
+        ))}
       </div>
+      {mode === "speed" ? (
+        <div className="trainer-form">
+          From <Pct label="Start speed" value={t.from} min={25} max={150} onChange={(from) => set({ from })} />% to{" "}
+          <Pct label="Target speed" value={t.to} min={25} max={150} onChange={(to) => set({ to })} />%, up{" "}
+          <Pct label="Step" value={t.step} min={1} max={25} onChange={(step) => set({ step })} />% every{" "}
+          <Passes value={t.every} onChange={(every) => set({ every })} /> {t.every === 1 ? "pass" : "passes"}.
+        </div>
+      ) : (
+        <div className="trainer-form">
+          <select value={t.keyOrder ?? "fourths"} onChange={(e) => set({ keyOrder: e.target.value as KeyOrder })} disabled={p.trainerOn} aria-label="Order of keys">
+            {ORDERS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          , <Passes value={keyEvery} onChange={(keyEvery) => set({ keyEvery })} /> {keyEvery === 1 ? "pass" : "passes"} in each key.
+        </div>
+      )}
       <p className="insp-hint">
         {!p.hasCycle
-          ? "Set a cycle first: the speed goes up each time it comes round."
+          ? mode === "speed"
+            ? "Set a cycle first: the speed goes up each time it comes round."
+            : "Set a cycle first (or press Practise on a lick): the record moves to a new key every few passes."
           : !p.trainerOn
-            ? "Starts the cycle at the first speed."
-            : next === null
-              ? `Done: at ${Math.round(trainerSpeed(t, p.trainerPasses) * 100)}% after ${p.trainerPasses} passes.`
-              : `Pass ${p.trainerPasses + 1} at ${Math.round(trainerSpeed(t, p.trainerPasses) * 100)}%. Next step in ${next} ${next === 1 ? "pass" : "passes"}.`}
+            ? mode === "speed"
+              ? "Starts the cycle at the first speed."
+              : "Plays along with the record itself, transposed. Your takes are scored in every key."
+            : mode === "speed"
+              ? next === null
+                ? `Done: at ${Math.round(trainerSpeed(t, p.trainerPasses) * 100)}% after ${p.trainerPasses} passes.`
+                : `Pass ${p.trainerPasses + 1} at ${Math.round(trainerSpeed(t, p.trainerPasses) * 100)}%. Next step in ${next} ${next === 1 ? "pass" : "passes"}.`
+              : p.keyStepIndex !== null && p.routineKey !== null
+                ? `Key ${p.keyStepIndex + 1} of 12: ${keyLabel(p.homeKey, p.routineKey)}. ${nextKey === 1 ? "Next key after this pass." : `Next key in ${nextKey} passes.`}`
+                : "Done."}
       </p>
+    </div>
+  );
+}
+
+function Passes({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  return (
+    <input
+      className="trainer-num"
+      type="number"
+      aria-label="Passes per step"
+      min={1}
+      max={16}
+      value={value}
+      onChange={(e) => onChange(Math.min(16, Math.max(1, Math.round(Number(e.target.value) || 1))))}
+    />
+  );
+}
+
+/**
+ * The lick in every key you've played it in: the best pass in each, round
+ * the circle of fourths. Shows which keys need work.
+ */
+function KeyGrid(p: Props & { lickId: string }) {
+  const scored = p.takes.filter((t) => p.assessments.get(t.id)?.lick.id === p.lickId);
+  const keysPlayed = new Set(scored.map((t) => (((t.semitones ?? 0) % 12) + 12) % 12));
+  if (keysPlayed.size < 2 && (p.trainer.mode ?? "speed") !== "keys") return null;
+  const total = p.assessments.get(scored[0]?.id ?? "")?.lick.notes.length ?? 1;
+  const best = new Map<number, number>();
+  for (const t of scored) {
+    const k = (((t.semitones ?? 0) % 12) + 12) % 12;
+    best.set(k, Math.max(best.get(k) ?? 0, p.assessments.get(t.id)!.result.hits));
+  }
+  const current = p.routineKey === null ? null : ((p.routineKey % 12) + 12) % 12;
+  return (
+    <div className="key-grid" aria-label="Best pass in each key">
+      {keyPlan("fourths").map((offset) => {
+        const k = ((offset % 12) + 12) % 12;
+        const hits = best.get(k);
+        const frac = hits === undefined ? null : hits / Math.max(1, total);
+        return (
+          <span
+            key={k}
+            className={`${frac === null ? "none" : frac >= 0.9 ? "good" : frac >= 0.6 ? "close" : "off"} ${current === k ? "now" : ""}`}
+            title={hits === undefined ? `${keyLabel(p.homeKey, offset)}: not played yet` : `${keyLabel(p.homeKey, offset)}: best ${hits}/${total}`}
+          >
+            <b>{keyLabel(p.homeKey, offset)}</b>
+            <small>{hits === undefined ? "–" : `${hits}/${total}`}</small>
+          </span>
+        );
+      })}
     </div>
   );
 }

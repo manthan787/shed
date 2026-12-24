@@ -2526,3 +2526,55 @@ button.link.danger:hover {
   color: var(--accent);
   font-weight: 500;
 }
+
+/* ---------- Routines ---------- */
+
+.routine-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 8px 0;
+}
+.trainer-form select {
+  font-size: 12px;
+  max-width: 150px;
+}
+.key-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 10px;
+}
+.key-grid span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 2px;
+  border-radius: 6px;
+  background: var(--g1);
+  border: 1px solid transparent;
+  line-height: 1.2;
+}
+.key-grid b {
+  font-weight: 600;
+  font-size: 12px;
+}
+.key-grid small {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.key-grid .good {
+  background: rgba(143, 224, 166, 0.18);
+}
+.key-grid .close {
+  background: rgba(242, 201, 76, 0.16);
+}
+.key-grid .off {
+  background: rgba(255, 106, 92, 0.16);
+}
+.key-grid .none b {
+  color: var(--text-faint);
+}
+.key-grid .now {
+  border-color: var(--accent);
+}
