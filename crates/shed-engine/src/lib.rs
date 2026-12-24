@@ -17,6 +17,7 @@
 //!   and exposes a thread-safe control API.
 
 pub mod analysis;
+pub mod chroma;
 pub mod click;
 pub mod decode;
 pub mod engine;

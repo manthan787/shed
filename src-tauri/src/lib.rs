@@ -242,6 +242,33 @@ async fn detect_tempo(
     .map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+struct ChromaDto {
+    treble: [f32; 12],
+    bass: [f32; 12],
+}
+
+/// Pitch-class content of spans `[start, end]` (seconds), for chord suggestions.
+#[tauri::command]
+async fn chroma(
+    state: State<'_, AppState>,
+    spans: Vec<(f64, f64)>,
+) -> Result<Vec<ChromaDto>, String> {
+    let engine = state.engine()?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .chroma(&spans)
+            .into_iter()
+            .map(|c| ChromaDto {
+                treble: c.treble,
+                bass: c.bass,
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[derive(Deserialize)]
 struct ClickDto {
     time: f64,
@@ -271,7 +298,9 @@ fn print_page(webview: tauri::Webview) -> Result<(), String> {
 
 #[tauri::command]
 fn set_isolate(state: State<'_, AppState>, mode: u8) -> Result<(), String> {
-    state.engine()?.set_isolate(shed_engine::engine::Isolate::from_index(mode));
+    state
+        .engine()?
+        .set_isolate(shed_engine::engine::Isolate::from_index(mode));
     Ok(())
 }
 
@@ -337,6 +366,7 @@ pub fn run() {
             set_click_volume,
             set_isolate,
             print_page,
+            chroma,
             library::library_location,
             library::library_list,
             library::library_save,

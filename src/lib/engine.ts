@@ -91,6 +91,8 @@ export const engine = {
   setClickVolume: (volume: number) => invoke<void>("set_click_volume", { volume }),
   /** 0 off, 1 bass, 2 melody, 3 no bass, 4 no centre. */
   setIsolate: (mode: number) => invoke<void>("set_isolate", { mode }),
+  /** Pitch-class energy (12 values each, max 1) over spans of the recording, for chord suggestions. */
+  chroma: (spans: [number, number][]) => invoke<{ treble: number[]; bass: number[] }[]>("chroma", { spans }),
   /** Print the page through the native webview (window.print is a no-op in WKWebView). */
   print: () => (isTauri() ? invoke<void>("print_page") : Promise.resolve(window.print())),
   setGuide: (notes: TimedNote[] | null) => invoke<void>("set_guide", { notes }),

@@ -10,6 +10,8 @@ use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use crossbeam_channel::{bounded, Receiver, Sender};
 
 use crate::analysis::{Analyzer, KEYS};
+use crate::chroma;
+pub use crate::chroma::Chroma;
 pub use crate::click::Click;
 use crate::decode::{decode_file, resample_stereo, to_stereo};
 pub use crate::filter::Isolate;
@@ -318,6 +320,25 @@ impl Engine {
             center,
             semitones,
         )
+    }
+
+    /// Pitch-class content of spans of the recording (seconds), for chord
+    /// suggestions. In the recording's own key, ignoring transposition.
+    pub fn chroma(&self, spans: &[(f64, f64)]) -> Vec<Chroma> {
+        let Some(track) = self.track.lock().unwrap().clone() else {
+            return vec![Chroma::default(); spans.len()];
+        };
+        spans
+            .iter()
+            .map(|&(a, b)| {
+                chroma::chroma(
+                    &track.samples,
+                    self.sample_rate,
+                    self.to_frames(a),
+                    self.to_frames(b),
+                )
+            })
+            .collect()
     }
 
     fn to_frames(&self, seconds: f64) -> usize {
