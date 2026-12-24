@@ -43,3 +43,6 @@ export const SongsIcon = () => (
 export const SearchIcon = () => (
   <svg {...base}><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
 );
+export const PracticeIcon = () => (
+  <svg {...base}><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="3" /><circle cx="8" cy="8" r=".6" fill="currentColor" /></svg>
+);

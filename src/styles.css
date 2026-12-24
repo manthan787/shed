@@ -157,7 +157,7 @@ kbd {
 
 .main {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w, 250px) minmax(0, 1fr);
   min-height: 0;
   border-bottom: 1px solid var(--line);
 }
@@ -305,18 +305,55 @@ button.icon-only {
 /* ---------- Inspector ---------- */
 
 .inspector {
+  position: relative;
   background: var(--g1);
   border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.insp-scroll {
+  flex: 1;
   overflow-y: auto;
-  padding: 0 0 12px;
+  min-height: 0;
+  padding-bottom: 16px;
+}
+/* Drag the sidebar's right edge to resize it. */
+.insp-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.insp-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.insp-resize:hover::after,
+.insp-resize:focus-visible::after,
+.insp-resize:active::after {
+  background: var(--accent);
+}
+.insp-resize:focus-visible {
+  outline: none;
 }
 .insp-track {
-  padding: 14px 14px 12px;
-  border-bottom: 1px solid var(--line-soft);
+  padding: 16px 16px 14px;
 }
 .insp-title {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   line-height: 1.25;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -331,38 +368,74 @@ button.icon-only {
   text-overflow: ellipsis;
 }
 .insp-facts {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 3px 10px;
-  margin: 10px 0 0;
+  margin-top: 6px;
+  color: var(--text-faint);
   font-size: 11.5px;
 }
-.insp-facts dt {
-  color: var(--text-faint);
-}
-.insp-facts dd {
-  margin: 0;
-  color: var(--text-dim);
-}
 .insp-row {
-  padding: 11px 14px 12px;
-  border-bottom: 1px solid var(--line-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  border-top: 1px solid var(--line-soft);
 }
 .insp-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: 10px auto 1fr;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 16px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  text-align: left;
+}
+.insp-head:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.025);
+}
+.insp-head:focus-visible {
+  outline-offset: -2px;
+}
+.insp-head .chev {
+  color: var(--text-faint);
+  transform: rotate(90deg);
+  transition: transform 0.12s;
+}
+.insp-row.folded .chev {
+  transform: none;
 }
 .insp-label {
   font-weight: 600;
-  color: var(--text-dim);
+  color: var(--text);
 }
 .insp-value {
+  justify-self: end;
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.insp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 14px 34px;
+}
+.ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ctl + .ctl {
+  margin-top: 4px;
+}
+.ctl-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
 }
 .insp-hint {
   margin: 0;
@@ -1175,7 +1248,7 @@ button.icon-only {
 
 @media (max-width: 980px) {
   .main {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: min(var(--sidebar-w, 250px), 230px) minmax(0, 1fr);
   }
   .kp-legend {
     display: none;
@@ -1209,7 +1282,7 @@ button.icon-only {
 }
 
 .main.with-library {
-  grid-template-columns: 236px minmax(0, 1fr) 280px;
+  grid-template-columns: var(--sidebar-w, 250px) minmax(0, 1fr) 300px;
 }
 
 .takes {
@@ -1281,21 +1354,14 @@ button.icon-only {
 .segmented.isolate button:nth-child(n + 4) {
   grid-column: span 3;
 }
-.trainer {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: #1b1c1f;
-}
-.trainer.on {
-  box-shadow: inset 0 0 0 1px rgba(242, 201, 76, 0.45);
+.trainer.on .trainer-head h3 {
+  color: var(--cycle);
 }
 .trainer-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 6px;
-  font-weight: 600;
 }
 .trainer-head button {
   padding: 2px 12px;
@@ -1340,13 +1406,109 @@ button.icon-only {
   border-color: #5fbf7d;
   color: #b6f0c6;
 }
-/* ---------- Assessment ---------- */
+/* ---------- Practice panel ---------- */
 
-.practise {
+.practice-body {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.pr-section {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.pr-section h3 {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.trainer-head h3 {
+  margin: 0;
+}
+.pr-licks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pr-licks li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.pr-lick-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pr-lick-text strong,
+.pr-lick-text small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pr-lick-text strong {
+  font-weight: 600;
+}
+.pr-lick-text small {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+.pr-licks button {
+  flex: none;
+  padding: 3px 12px;
+}
+.practice-stop {
   width: 100%;
   justify-content: center;
-  margin: 8px 0 6px;
+  margin-top: 8px;
 }
+.rec-dot.live {
+  background: var(--rec);
+  box-shadow: none;
+}
+.practice .assess {
+  margin-top: 0;
+}
+.pass-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 34px;
+  margin-top: 10px;
+}
+.pass-strip button {
+  flex: 1;
+  max-width: 22px;
+  height: 100%;
+  padding: 0;
+  display: flex;
+  align-items: flex-end;
+  background: var(--g2);
+  border: none;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.pass-strip i {
+  display: block;
+  width: 100%;
+  background: #5fbf7d;
+  opacity: 0.6;
+}
+.pass-strip button.on i {
+  opacity: 1;
+}
+.pass-strip button.on {
+  box-shadow: 0 0 0 1px var(--text-dim);
+}
+
+/* ---------- Assessment ---------- */
+
 .rec-dot {
   width: 8px;
   height: 8px;

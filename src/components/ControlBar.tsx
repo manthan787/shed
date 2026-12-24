@@ -1,5 +1,5 @@
 import { formatTime } from "../lib/time";
-import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, SongsIcon, ToStartIcon } from "./Icons";
+import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, SongsIcon, PracticeIcon, ToStartIcon } from "./Icons";
 
 interface Props {
   hasTrack: boolean;
@@ -15,6 +15,8 @@ interface Props {
   midiDevices: string[];
   recording: boolean;
   libraryOpen: boolean;
+  practiceOpen: boolean;
+  onTogglePractice: () => void;
   onToggleRecord: () => void;
   onToggleLibrary: () => void;
   onOpen: () => void;
@@ -113,6 +115,9 @@ export function ControlBar(p: Props) {
         </span>
         <button className={`tool ${p.sheetOpen ? "on" : ""}`} onClick={p.onToggleSheet} disabled={!p.hasTrack} title="Lead sheet (N)">
           <SheetIcon /> Sheet
+        </button>
+        <button className={`tool ${p.practiceOpen ? "on" : ""}`} onClick={p.onTogglePractice} disabled={!p.hasTrack} title="Practice: score your takes, speed trainer (P)">
+          <PracticeIcon /> Practice
         </button>
         <button className={`tool ${p.libraryOpen ? "on" : ""}`} onClick={p.onToggleLibrary} title="Lick library (⌘B)">
           <LibraryIcon /> Licks

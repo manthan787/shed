@@ -18,6 +18,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { PracticePanel } from "./components/PracticePanel";
 import { assess, referenceFor, type Assessment } from "./lib/assess";
 import { passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
 import { Arrangement, clipRegion, type LaneHit, type MidiClip } from "./components/Arrangement";
@@ -64,6 +65,7 @@ interface Preview {
   sheet?: boolean;
   /** Select the current take for editing (outlined). */
   clipActive?: boolean;
+  practice?: boolean;
 }
 
 export default function App({ initialPath, preview }: { initialPath?: string; preview?: Preview }) {
@@ -129,7 +131,16 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [liveTick, setLiveTick] = useState(0);
   const [licks, setLicks] = useState<Lick[]>([]);
   const [selectedLickId, setSelectedLickId] = useState<string | null>(null);
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [panel, setPanel] = useState<"library" | "practice" | null>(null);
+  const libraryOpen = panel === "library";
+  const setLibraryOpen = useCallback((v: boolean | ((o: boolean) => boolean)) => {
+    setPanel((cur) => {
+      const open = typeof v === "function" ? v(cur === "library") : v;
+      return open ? "library" : cur === "library" ? null : cur;
+    });
+  }, []);
+  const practiceOpen = panel === "practice";
+  const togglePractice = useCallback(() => setPanel((cur) => (cur === "practice" ? null : "practice")), []);
   const [libraryLocation, setLibraryLocation] = useState("");
   const [guideOn, setGuideOn] = useState(false);
   const [saving, setSaving] = useState<TimedNote[] | null>(null);
@@ -712,6 +723,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (preview.library) setLibraryOpen(true);
     if (preview.sheet) setSettings((st) => ({ ...st, sheetOpen: true }));
     if (preview.clipActive) setClipActive(true);
+    if (preview.practice) setPanel("practice");
     const l = licks.find((x) => x.id === preview.lick);
     if (l) focusLick(l);
     if (preview.view) {
@@ -1038,6 +1050,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         case "K":
           if (grid.length) toggleMetronome();
           break;
+        case "p":
+        case "P":
+          togglePractice();
+          break;
         case " ":
           togglePlay();
           break;
@@ -1123,7 +1139,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote, clipActive, clip, deleteClip, undo]);
+  }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote, clipActive, clip, deleteClip, undo, togglePractice]);
 
   // Leaving musical typing releases any notes still down.
   useEffect(() => {
@@ -1161,6 +1177,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         onHelp={() => setDialog("help")}
         recording={recording}
         libraryOpen={libraryOpen}
+        practiceOpen={practiceOpen}
+        onTogglePractice={togglePractice}
         onToggleRecord={toggleRecord}
         onToggleLibrary={() => setLibraryOpen((o) => !o)}
       />
@@ -1189,7 +1207,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         </div>
       )}
 
-      <div className={`main ${libraryOpen && track ? "with-library" : ""}`}>
+      <div className={`main ${panel && track ? "with-library" : ""}`} style={{ "--sidebar-w": `${settings.sidebarWidth}px` } as React.CSSProperties}>
         {track ? (
           <>
             <Inspector
@@ -1205,12 +1223,6 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 setSpeed(v);
                 setTrainerOn(false);
               }}
-              trainer={settings.trainer}
-              trainerOn={trainerOn}
-              trainerPasses={passes}
-              hasCycle={!!loop}
-              onTrainerChange={(t) => setSettings((st) => ({ ...st, trainer: t }))}
-              onTrainerToggle={() => (trainerOn ? setTrainerOn(false) : startTrainer())}
               onSemitones={setSemitones}
               onCents={setCents}
               isolate={isolate}
@@ -1230,9 +1242,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               onClearTakes={() => deleteTakes(takes.map((t) => t.id))}
               onDeleteTake={(id) => deleteTakes([id])}
               assessments={assessments}
-              calibrationMs={settings.calibrationMs}
-              onPractiseLick={practiseLick}
-              onCalibrate={(ms: number) => setSettings((st) => ({ ...st, calibrationMs: ms }))}
+              folded={settings.folded}
+              onToggleFold={(id) => setSettings((st) => ({ ...st, folded: st.folded.includes(id) ? st.folded.filter((x) => x !== id) : [...st.folded, id] }))}
+              width={settings.sidebarWidth}
+              onResize={(sidebarWidth) => setSettings((st) => ({ ...st, sidebarWidth }))}
               onToggleGuide={() => setGuideOn((g) => !g)}
               onExportLick={exportLick}
               onCloseLick={() => setSelectedLickId(null)}
@@ -1347,6 +1360,30 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 </Suspense>
               )}
             </div>
+            {practiceOpen && (
+              <PracticePanel
+                licks={songLicks}
+                takes={takes}
+                selectedTake={selectedTake}
+                assessments={assessments}
+                recording={recording}
+                onPractise={practiseLick}
+                onStopPractice={() => recording && toggleRecord()}
+                onSelectTake={(id) => {
+                  setSelectedTake(id);
+                  setSelectedLickId(null);
+                }}
+                calibrationMs={settings.calibrationMs}
+                onCalibrate={(ms) => setSettings((st) => ({ ...st, calibrationMs: ms }))}
+                trainer={settings.trainer}
+                trainerOn={trainerOn}
+                trainerPasses={passes}
+                hasCycle={!!loop}
+                onTrainerChange={(t) => setSettings((st) => ({ ...st, trainer: t }))}
+                onTrainerToggle={() => (trainerOn ? setTrainerOn(false) : startTrainer())}
+                onClose={() => setPanel(null)}
+              />
+            )}
             {libraryOpen && (
               <LibraryPanel
                 licks={licks}

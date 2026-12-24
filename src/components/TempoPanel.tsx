@@ -1,3 +1,4 @@
+import { Section } from "./Section";
 import { sigLabel, type Grid, type TempoSegment } from "../lib/grid";
 import { formatTime } from "../lib/time";
 
@@ -33,11 +34,7 @@ const CONFIDENT = 0.12;
 export function TempoPanel(p: Props) {
   const s = p.segment;
   return (
-    <section className="insp-row tempo">
-      <div className="insp-head">
-        <span className="insp-label">Tempo</span>
-        {s && <span className="insp-value">{sigLabel(s)}</span>}
-      </div>
+    <Section id="tempo" title="Tempo" value={s ? `${Math.round(s.bpm * 10) / 10} BPM, ${sigLabel(s)}` : "Not set"} className="tempo">
 
       {!s && (
         <p className="insp-hint">
@@ -131,6 +128,6 @@ export function TempoPanel(p: Props) {
           </button>
         </div>
       )}
-    </section>
+    </Section>
   );
 }

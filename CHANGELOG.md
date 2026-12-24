@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+**Layout**
+- Practice panel (`P`): licks from this song with their latest scores, how the last pass went, a bar for every pass, and the speed trainer
+- Cleaner sidebar: foldable sections (remembered) with the current value in each header; Playback (speed and volume), Pitch (transpose and fine tune), Isolate, Cycle, Tempo, Takes
+- Resizable sidebar: drag its right edge (double-click to reset)
+
 **Playback assessment (MIDI)**
-- "Practise this lick": cycles a saved lick and records you; every pass becomes a take scored against it
+- Practise a lick: Shed cycles it and records you; every pass becomes a take scored against it
 - Notes hit, wrong, missed and extra; how far ahead or behind you are on average and how steady; your swing next to the record's
 - The take shows the lick as outlines with your notes coloured by timing; the take list shows each score
 - Latency calibration: count a consistent offset as your setup's delay

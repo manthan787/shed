@@ -19,7 +19,7 @@ async function start() {
     <StrictMode>
       <App
         initialPath={demoPath}
-        preview={import.meta.env.DEV ? { library: params.has("library"), view: params.get("view") ?? undefined, lick: params.get("lick") ?? undefined, sheet: params.has("sheet"), clipActive: params.has("active") } : undefined}
+        preview={import.meta.env.DEV ? { library: params.has("library"), view: params.get("view") ?? undefined, lick: params.get("lick") ?? undefined, sheet: params.has("sheet"), clipActive: params.has("active"), practice: params.has("panel") } : undefined}
       />
     </StrictMode>,
   );
