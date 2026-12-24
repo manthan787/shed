@@ -313,6 +313,8 @@ fn engine_status(state: State<'_, AppState>) -> Result<u32, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let engine = Engine::new().map(Arc::new).map_err(|e| e.to_string());
 

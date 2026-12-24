@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Updates**: Shed checks for new versions and offers to update and restart; your songs, takes and licks stay as they are. Updates are signed, and Shed only installs ones signed by the project. (Install this version by hand once; it updates itself from then on.) "Check for updates" is in the shortcuts window (`?`)
+
 **Lead sheet**
 - Key signatures: Shed detects the key (or choose one) and spells sharps and flats to suit it, with a raised leading tone in minor keys
 - Write it out for B♭, E♭ or F instruments (trumpet, clarinet, tenor, alto, baritone, horn), with the key signature transposed

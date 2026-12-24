@@ -100,6 +100,7 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Speed trainer
 - [x] Isolate filter: bass, melody, no bass, no centre
 - [x] Playback assessment from MIDI: per-note timing, consistency, swing, latency calibration
+- [x] Signed automatic updates
 
 **Next**
 - [ ] **Assessment from audio**: score a played-in take from a microphone (onset detection for any instrument, pitch tracking for single-note instruments)
@@ -110,7 +111,6 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 
 **Distribution**
 - [ ] Signed and notarized macOS builds, and a signed Windows installer
-- [ ] Auto-update through Tauri's updater
 
 **Later**
 - [ ] System audio capture (macOS ScreenCaptureKit): "grab the last 30 seconds" from any app, including Spotify
@@ -125,7 +125,7 @@ Push a version tag and GitHub Actions builds installers for macOS (Apple Silicon
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-Review the draft on the Releases page and publish it. Until the macOS build is signed and notarized, people will need to right-click the app and choose **Open** the first time.
+Review the draft on the Releases page and publish it. Installed copies find the new version through the release's `latest.json` and offer to update. Update bundles are signed with the key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret; the matching public key is in `src-tauri/tauri.conf.json`. Keep a backup of the private key: without it, installed copies can't be updated. Until the macOS build is signed and notarized, people will need to right-click the app and choose **Open** the first time.
 
 ## A note on audio sources
 

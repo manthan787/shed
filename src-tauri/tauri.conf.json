@@ -36,6 +36,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFFMzhENTU3QkI0RjhBMDYKUldRR2lrKzdWOVU0cmxrVmJwL1BXMlhvWnNCN2VBR3RubGwzNGNrZGlhb2pRT0daRVVDQm9PdkgK",
+      "endpoints": [
+        "https://github.com/manthan787/shed/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

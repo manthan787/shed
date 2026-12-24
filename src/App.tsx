@@ -18,6 +18,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { appVersion, checkForUpdate, type AvailableUpdate } from "./lib/updates";
 import { chordSpans, chordsFromChroma, replaceChords, transposeChord, type ChordSymbol } from "./lib/harmony";
 import { PracticePanel } from "./components/PracticePanel";
 import { assess, referenceFor, type Assessment } from "./lib/assess";
@@ -75,6 +76,47 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [error, setError] = useState<string | null>(null);
   /** A short, self-dismissing hint (not an error). */
   const [notice, setNotice] = useState<string | null>(null);
+  // ---------- Updates ----------
+  const [update, setUpdate] = useState<AvailableUpdate | null>(null);
+  const [updateHidden, setUpdateHidden] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null | undefined>(undefined);
+  const [checking, setChecking] = useState(false);
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    void appVersion().then(setVersion);
+    const run = () => void checkForUpdate().then((u) => u && setUpdate(u)).catch(() => {});
+    const first = window.setTimeout(run, 4000);
+    const every = window.setInterval(run, 6 * 3600 * 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, []);
+  const checkNow = useCallback(async () => {
+    setChecking(true);
+    try {
+      const u = await checkForUpdate();
+      if (u) {
+        setUpdate(u);
+        setUpdateHidden(false);
+      } else setNotice(import.meta.env.DEV ? "Update checks run in installed copies." : "Shed is up to date.");
+    } catch (e) {
+      setError(`Couldn’t check for updates: ${e}`);
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+  const installUpdate = useCallback(async () => {
+    if (!update) return;
+    setUpdateProgress(null);
+    try {
+      await update.install(setUpdateProgress);
+    } catch (e) {
+      setUpdateProgress(undefined);
+      setError(`Couldn’t install the update: ${e}`);
+    }
+  }, [update]);
+
   /** The last delete, offered back for a few seconds (toast button or ⌘Z). */
   const [undo, setUndo] = useState<{ text: string; restore: () => void } | null>(null);
   useEffect(() => {
@@ -1449,7 +1491,29 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       />
 
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
-      {dialog === "help" && <Shortcuts onClose={() => setDialog(null)} />}
+      {dialog === "help" && <Shortcuts onClose={() => setDialog(null)} version={version} onCheckUpdates={() => void checkNow()} checking={checking} />}
+      {update && !updateHidden && (
+        <div className="update-card" role="status">
+          <div>
+            <strong>Shed {update.version} is available</strong>
+            <span className="insp-hint">
+              {updateProgress === undefined
+                ? "Your songs, takes and licks stay as they are."
+                : updateProgress === null
+                  ? "Downloading…"
+                  : updateProgress < 1
+                    ? `Downloading… ${Math.round(updateProgress * 100)}%`
+                    : "Installing, then restarting…"}
+            </span>
+          </div>
+          <div className="update-actions">
+            {updateProgress === undefined && <button onClick={() => setUpdateHidden(true)}>Later</button>}
+            <button className="primary" onClick={() => void installUpdate()} disabled={updateProgress !== undefined || recording}>
+              {recording ? "Stop recording first" : "Update and restart"}
+            </button>
+          </div>
+        </div>
+      )}
       {dialog === "import" && <ImportDialog onClose={() => setDialog(null)} onImported={onImported} />}
       {saving && (
         <SaveLickDialog

@@ -2243,3 +2243,36 @@ button.link.danger:hover {
     display: none;
   }
 }
+
+/* ---------- Updates ---------- */
+
+.update-card {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 12px 12px 16px;
+  max-width: 460px;
+  background: rgba(46, 48, 53, 0.98);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.update-card > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.update-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.sc-version {
+  margin-right: auto;
+  color: var(--text-faint);
+  align-self: center;
+}
