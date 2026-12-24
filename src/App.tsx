@@ -9,15 +9,15 @@ import {
   loadMeta,
   loadSession,
   loadSettings,
-  pushRecent,
-  recentFiles,
   saveMeta,
   saveSession,
+  touchSong,
   saveSettings,
   type TrackMeta,
 } from "./lib/session";
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
+import { Home } from "./components/Home";
 import { Arrangement, clipRegion, type LaneHit, type MidiClip } from "./components/Arrangement";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { SaveLickDialog, type LickDetails } from "./components/SaveLickDialog";
@@ -47,7 +47,6 @@ import {
   type Grid,
 } from "./lib/grid";
 import { Shortcuts } from "./components/Shortcuts";
-import { FolderIcon, LinkIcon } from "./components/Icons";
 
 const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "mp4", "wav", "aif", "aiff", "flac", "ogg", "oga", "opus", "caf", "alac"];
 const NO_KEYS: number[] = new Array(88).fill(0);
@@ -238,6 +237,11 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
 
   // ---------- Loading ----------
   const loadPath = useCallback(async (path: string, newMeta?: TrackMeta) => {
+    // A take in progress belongs to the song it was recorded over.
+    if (recordingRef.current) {
+      recorder.current!.finish();
+      setRecording(false);
+    }
     setLoading(newMeta?.title ?? basename(path));
     setError(null);
     try {
@@ -249,8 +253,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setView({ start: 0, end: t.duration });
       setMarkers(s.markers);
       setSelectedMarker(null);
-      setTakes([]);
-      setSelectedTake(null);
+      const takes = s.takes ?? [];
+      setTakes(takes);
+      setSelectedTake(takes.some((t) => t.id === s.selectedTake) ? s.selectedTake : null);
       setAmpZoom(1);
       setGuideOn(false);
       setLoop(s.loop);
@@ -266,7 +271,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       await engine.setSpeed(s.speed);
       await engine.setPitch(s.semitones + s.cents / 100);
       await engine.setLoop(s.loopEnabled && s.loop ? [s.loop.start, s.loop.end] : null);
-      pushRecent(path);
+      touchSong(path, t.duration);
     } catch (e) {
       setError(`Couldn’t open ${basename(path)}: ${e}`);
     } finally {
@@ -308,8 +313,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
   useEffect(() => {
-    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid });
-  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid]);
+    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake });
+  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake]);
 
   // Metronome: one click per beat of the grid, accented on downbeats.
   useEffect(() => {
@@ -340,6 +345,19 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     },
     [duration],
   );
+
+  /** Back to the song list. Everything is already saved. */
+  const goHome = useCallback(() => {
+    if (recordingRef.current) {
+      recorder.current!.finish();
+      setRecording(false);
+    }
+    engine.pause();
+    setLibraryOpen(false);
+    if (track) touchSong(track.path, track.duration);
+    // Let the finished take land in the session before the track goes away.
+    setTimeout(() => setTrack(null), 0);
+  }, [track]);
 
   const togglePlay = useCallback(() => {
     if (!track) return;
@@ -951,6 +969,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   return (
     <div className="app">
       <ControlBar
+        onHome={goHome}
         hasTrack={!!track}
         playing={playing}
         position={position}
@@ -1146,7 +1165,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
             )}
           </>
         ) : (
-          <EmptyState loading={loading} onOpen={openFile} onImport={() => setDialog("import")} onRecent={(p) => loadPath(p)} />
+          <Home loading={loading} licks={licks} onOpen={openFile} onImport={() => setDialog("import")} onOpenSong={(p) => loadPath(p)} />
         )}
       </div>
 
@@ -1182,44 +1201,3 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   );
 }
 
-function EmptyState(props: { loading: string | null; onOpen: () => void; onImport: () => void; onRecent: (p: string) => void }) {
-  const recents = recentFiles();
-  if (props.loading)
-    return (
-      <div className="empty">
-        <div className="status-line">
-          <span className="spinner" /> Opening {props.loading}…
-        </div>
-      </div>
-    );
-  return (
-    <div className="empty">
-      <div className="empty-card">
-        <h1>What are you transcribing?</h1>
-        <p>Drop an audio file here, or bring in a track from YouTube or Spotify.</p>
-        <div className="empty-actions">
-          <button className="primary large" onClick={props.onOpen}>
-            <FolderIcon /> Open file…
-          </button>
-          <button className="large" onClick={props.onImport}>
-            <LinkIcon /> Import from link…
-          </button>
-        </div>
-        {recents.length > 0 && (
-          <div className="recents">
-            <h2>Recent</h2>
-            <ul>
-              {recents.map((p) => (
-                <li key={p}>
-                  <button onClick={() => props.onRecent(p)} title={p}>
-                    {loadMeta(p)?.title ?? basename(p)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}

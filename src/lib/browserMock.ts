@@ -237,3 +237,46 @@ export function seedDemo(opts: { grid?: boolean } = {}): string {
   }
   return DEMO_PATH;
 }
+
+/** Fill the song list for previews of the home screen. */
+export function seedSongs() {
+  seedDemo();
+  const day = 86400000;
+  const now = Date.now();
+  const m = (time: number, label: string, color?: number) => ({ id: crypto.randomUUID(), time, label, color });
+  const take = (n: number) => ({ id: crypto.randomUUID(), index: n, notes: [], speed: 0.75 });
+  const songs: { path: string; meta: object | null; ago: number; duration: number; session: object }[] = [
+    {
+      path: "/Music/Shed/Kiefer - Superhero.m4a",
+      meta: { title: "Superhero", artist: "Kiefer", source: "youtube" },
+      ago: 0.1,
+      duration: 166,
+      session: { markers: [m(0, "Intro"), m(22, "A"), m(66, "B"), m(110, "Keys solo"), m(148, "Out")], grid: [{ id: "a", start: 0.08, bpm: 89, beats: 4, unit: 4 }], takes: [take(1), take(2), take(3)] },
+    },
+    { path: DEMO_PATH, meta: { title: "Blue in Green (demo)", source: "file" }, ago: 0.6, duration: 337, session: {} },
+    {
+      path: "/Music/Shed/Waltz for Debby.flac",
+      meta: { title: "Waltz for Debby", artist: "Bill Evans Trio", source: "file" },
+      ago: 1.2,
+      duration: 418,
+      session: { markers: [m(0, "Rubato intro", 6), m(44, "Head", 5), m(120, "Piano solo", 1), m(260, "Bass solo", 3), m(330, "Head out", 5)], grid: [{ id: "a", start: 44, bpm: 204, beats: 3, unit: 4 }, { id: "b", start: 120, bpm: 204, beats: 4, unit: 4 }], takes: [take(1)] },
+    },
+    {
+      path: "/Music/Shed/Stella by Starlight.mp3",
+      meta: { title: "Stella by Starlight", artist: "Keith Jarrett Trio", source: "spotify" },
+      ago: 4,
+      duration: 702,
+      session: { markers: [m(0, "Intro"), m(70, "Head"), m(170, "Piano solo"), m(560, "Head out")], grid: [{ id: "a", start: 70, bpm: 152, beats: 4, unit: 4 }], takes: [] },
+    },
+    { path: "/Music/Shed/Footprints (live).wav", meta: { title: "Footprints (live)", artist: "Wayne Shorter Quartet", source: "youtube" }, ago: 9, duration: 1104, session: { markers: [m(0, "Head"), m(96, "Sax"), m(500, "Piano")], grid: [] } },
+    { path: "/Music/Shed/practice-loop-03.aiff", meta: null, ago: 31, duration: 92, session: {} },
+  ];
+  for (const s of songs) {
+    if (s.meta) localStorage.setItem(`shed:meta:${s.path}`, JSON.stringify(s.meta));
+    if (s.path !== DEMO_PATH) localStorage.setItem(`shed:session:${s.path}`, JSON.stringify(s.session));
+  }
+  localStorage.setItem(
+    "shed:songs",
+    JSON.stringify(songs.map((s) => ({ path: s.path, addedAt: now - (s.ago + 20) * day, openedAt: now - s.ago * day, duration: s.duration }))),
+  );
+}

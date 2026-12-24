@@ -12,6 +12,7 @@ async function start() {
     const mock = await import("./lib/browserMock");
     mock.installBrowserMock();
     if (params.has("demo")) demoPath = mock.seedDemo();
+    if (params.has("songs")) mock.seedSongs();
     if (params.has("chord")) mock.holdDemoChord();
   }
   createRoot(document.getElementById("root")!).render(

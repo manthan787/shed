@@ -37,3 +37,9 @@ export const MetronomeIcon = () => (
 export const SheetIcon = () => (
   <svg {...base}><path d="M2 4h12M2 6.5h12M2 9h12M2 11.5h12" strokeWidth="1" /><ellipse cx="6" cy="11.5" rx="1.7" ry="1.3" fill="currentColor" stroke="none" transform="rotate(-20 6 11.5)" /><path d="M7.6 11V3.5" /></svg>
 );
+export const SongsIcon = () => (
+  <svg {...base}><path d="M6 12.5V3.5l7-1.5v9" /><circle cx="4.25" cy="12.5" r="1.75" /><circle cx="11.25" cy="11" r="1.75" /></svg>
+);
+export const SearchIcon = () => (
+  <svg {...base}><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
+);

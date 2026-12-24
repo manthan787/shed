@@ -1,8 +1,9 @@
 import { formatTime } from "../lib/time";
-import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, ToStartIcon } from "./Icons";
+import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, SongsIcon, ToStartIcon } from "./Icons";
 
 interface Props {
   hasTrack: boolean;
+  onHome: () => void;
   playing: boolean;
   position: number;
   duration: number;
@@ -43,6 +44,11 @@ export function ControlBar(p: Props) {
   return (
     <header className="control-bar" data-tauri-drag-region>
       <div className="cb-left">
+        {p.hasTrack && (
+          <button className="tool" onClick={p.onHome} title="All your songs">
+            <SongsIcon /> Songs
+          </button>
+        )}
         <button className="tool" onClick={p.onOpen} title="Open audio file (⌘O)">
           <FolderIcon /> Open
         </button>

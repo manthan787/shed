@@ -1,5 +1,6 @@
 import type { Marker, Region } from "./types";
 import type { Grid } from "./grid";
+import type { Take } from "./licks";
 
 /** Per-track practice state, remembered between launches. */
 export interface Session {
@@ -11,6 +12,9 @@ export interface Session {
   cents: number;
   /** Tempo and time signature by segment. */
   grid: Grid;
+  /** Everything you've recorded over this track, and the take you had open. */
+  takes: Take[];
+  selectedTake: string | null;
 }
 
 /** Where a track came from, for imported audio. */
@@ -41,6 +45,8 @@ export const defaultSession = (): Session => ({
   semitones: 0,
   cents: 0,
   grid: [],
+  takes: [],
+  selectedTake: null,
 });
 
 function read<T>(key: string, fallback: T): T {
@@ -67,15 +73,44 @@ export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(met
 export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8" });
 export const saveSettings = (s: Settings) => localStorage.setItem("shed:settings", JSON.stringify(s));
 
+/** A song you've opened: the home screen lists these. */
+export interface SongEntry {
+  path: string;
+  /** Milliseconds since the epoch. */
+  addedAt: number;
+  openedAt: number;
+  /** Seconds, once the file has been opened. */
+  duration?: number;
+}
+
+const SONGS = "shed:songs";
 const RECENTS = "shed:recent";
-export function recentFiles(): string[] {
+
+export function listSongs(): SongEntry[] {
   try {
-    return JSON.parse(localStorage.getItem(RECENTS) ?? "[]");
+    const raw = localStorage.getItem(SONGS);
+    if (raw) return JSON.parse(raw) as SongEntry[];
+    // First run with the song list: bring over the old recents, newest first.
+    const recent: string[] = JSON.parse(localStorage.getItem(RECENTS) ?? "[]");
+    const now = Date.now();
+    const songs = recent.map((path, i) => ({ path, addedAt: now - i * 1000, openedAt: now - i * 1000 }));
+    localStorage.setItem(SONGS, JSON.stringify(songs));
+    return songs;
   } catch {
     return [];
   }
 }
-export function pushRecent(path: string) {
-  const list = [path, ...recentFiles().filter((p) => p !== path)].slice(0, 8);
-  localStorage.setItem(RECENTS, JSON.stringify(list));
+
+/** Record that a song was opened (adding it if it's new). */
+export function touchSong(path: string, duration: number) {
+  const songs = listSongs();
+  const now = Date.now();
+  const prev = songs.find((s) => s.path === path);
+  const entry: SongEntry = { path, addedAt: prev?.addedAt ?? now, openedAt: now, duration };
+  localStorage.setItem(SONGS, JSON.stringify([entry, ...songs.filter((s) => s.path !== path)]));
+}
+
+/** Take a song off the list. Its session stays, so opening it again restores your work. */
+export function forgetSong(path: string) {
+  localStorage.setItem(SONGS, JSON.stringify(listSongs().filter((s) => s.path !== path)));
 }

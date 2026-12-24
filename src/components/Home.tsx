@@ -1,0 +1,219 @@
+import { useMemo, useState } from "react";
+import { forgetSong, listSongs, loadMeta, loadSession, type SongEntry, type TrackMeta } from "../lib/session";
+import { sigLabel, tempoLabel } from "../lib/grid";
+import { markerColor, type Marker } from "../lib/types";
+import type { Lick } from "../lib/licks";
+import { formatTime } from "../lib/time";
+import { FolderIcon, LinkIcon, SearchIcon } from "./Icons";
+
+interface Props {
+  loading: string | null;
+  licks: Lick[];
+  onOpen: () => void;
+  onImport: () => void;
+  onOpenSong: (path: string) => void;
+}
+
+interface Row {
+  entry: SongEntry;
+  meta: TrackMeta | null;
+  title: string;
+  markers: Marker[];
+  tempo: string | null;
+  /** Further tempo or metre changes after the first. */
+  changes: number;
+  takes: number;
+  licks: number;
+}
+
+type Sort = "recent" | "title" | "artist";
+
+const basename = (p: string) => p.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") ?? p;
+
+/** "Today", "Yesterday", "3 days ago", then a date. */
+export function openedLabel(ms: number, now = Date.now()): string {
+  const day = (t: number) => Math.floor((t - new Date(t).getTimezoneOffset() * 60000) / 86400000);
+  const d = day(now) - day(ms);
+  if (d <= 0) return "Today";
+  if (d === 1) return "Yesterday";
+  if (d < 7) return `${d} days ago`;
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: d > 300 ? "numeric" : undefined });
+}
+
+const SOURCE: Record<string, string> = { youtube: "YouTube", spotify: "Spotify", file: "File" };
+
+/** The home screen: every song you've worked on, with what you've done in each. */
+export function Home(props: Props) {
+  const [songs, setSongs] = useState(listSongs);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("recent");
+
+  const rows = useMemo<Row[]>(
+    () =>
+      songs.map((entry) => {
+        const meta = loadMeta(entry.path);
+        const s = loadSession(entry.path);
+        const g = s.grid?.[0];
+        return {
+          entry,
+          meta,
+          title: meta?.title ?? basename(entry.path),
+          markers: [...(s.markers ?? [])].sort((a, b) => a.time - b.time),
+          tempo: g ? `${tempoLabel(g)}  ${sigLabel(g)}` : null,
+          changes: Math.max(0, (s.grid?.length ?? 0) - 1),
+          takes: s.takes?.length ?? 0,
+          licks: props.licks.filter((l) => l.song.path === entry.path).length,
+        };
+      }),
+    [songs, props.licks],
+  );
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q ? rows.filter((r) => `${r.title} ${r.meta?.artist ?? ""}`.toLowerCase().includes(q)) : rows;
+    const by = (f: (r: Row) => string) => [...list].sort((a, b) => f(a).localeCompare(f(b), undefined, { sensitivity: "base" }));
+    if (sort === "title") return by((r) => r.title);
+    if (sort === "artist") return by((r) => `${r.meta?.artist ?? "\uffff"} ${r.title}`);
+    return list;
+  }, [rows, query, sort]);
+
+  if (props.loading)
+    return (
+      <div className="empty">
+        <div className="status-line">
+          <span className="spinner" /> Opening {props.loading}…
+        </div>
+      </div>
+    );
+
+  if (songs.length === 0)
+    return (
+      <div className="empty">
+        <div className="empty-card">
+          <h1>What are you transcribing?</h1>
+          <p>Drop an audio file here, or bring in a track from YouTube or Spotify.</p>
+          <div className="empty-actions">
+            <button className="primary large" onClick={props.onOpen}>
+              <FolderIcon /> Open file…
+            </button>
+            <button className="large" onClick={props.onImport}>
+              <LinkIcon /> Import from link…
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+
+  const forget = (path: string) => {
+    forgetSong(path);
+    setSongs(listSongs());
+  };
+
+  return (
+    <div className="home">
+      <div className="home-inner">
+        <header className="home-head">
+          <div>
+            <h1>Songs</h1>
+            <p>
+              {songs.length} {songs.length === 1 ? "song" : "songs"}. Drop an audio file anywhere to add one.
+            </p>
+          </div>
+          <div className="home-actions">
+            <button className="primary" onClick={props.onOpen}>
+              <FolderIcon /> Open file…
+            </button>
+            <button onClick={props.onImport}>
+              <LinkIcon /> Import from link…
+            </button>
+          </div>
+        </header>
+
+        <div className="home-tools">
+          <label className="home-search">
+            <SearchIcon />
+            <input
+              type="search"
+              placeholder="Find a song or artist"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && shown[0]) props.onOpenSong(shown[0].entry.path);
+                if (e.key === "Escape") setQuery("");
+              }}
+            />
+          </label>
+          <div className="segmented home-sort" role="group" aria-label="Sort by">
+            {(["recent", "title", "artist"] as Sort[]).map((k) => (
+              <button key={k} className={sort === k ? "on" : ""} onClick={() => setSort(k)}>
+                {k === "recent" ? "Recent" : k === "title" ? "Title" : "Artist"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="song-list" role="list">
+          <div className="song-row song-cols" aria-hidden>
+            <span>Song</span>
+            <span>Sections</span>
+            <span>Tempo</span>
+            <span>Your work</span>
+            <span className="num">Length</span>
+            <span className="num">Opened</span>
+          </div>
+          {shown.map((r) => (
+            <SongRow key={r.entry.path} row={r} onOpen={() => props.onOpenSong(r.entry.path)} onForget={() => forget(r.entry.path)} />
+          ))}
+          {shown.length === 0 && <p className="song-none">No songs match “{query}”.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SongRow({ row, onOpen, onForget }: { row: Row; onOpen: () => void; onForget: () => void }) {
+  const { entry, meta, markers } = row;
+  const dur = entry.duration;
+  const work = [row.takes ? `${row.takes} ${row.takes === 1 ? "take" : "takes"}` : "", row.licks ? `${row.licks} ${row.licks === 1 ? "lick" : "licks"}` : ""]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <div className="song-row" role="listitem">
+      <button className="song-open" onClick={onOpen} title={entry.path}>
+        <span className="song-title">
+          <strong>{row.title}</strong>
+          <small>
+            {meta?.artist ? `${meta.artist}, ` : ""}
+            {SOURCE[meta?.source ?? "file"]}
+          </small>
+        </span>
+        <span className="song-strip" aria-label={markers.length ? `${markers.length} sections` : "No sections"}>
+          {dur && markers.length > 0 ? (
+            markers.map((m, i) => {
+              const end = markers[i + 1]?.time ?? dur;
+              return (
+                <i
+                  key={m.id}
+                  title={m.label}
+                  style={{ left: `${(m.time / dur) * 100}%`, width: `${(Math.max(0, end - m.time) / dur) * 100}%`, background: markerColor(m, i) }}
+                />
+              );
+            })
+          ) : (
+            <em>No sections yet</em>
+          )}
+        </span>
+        <span className="song-tempo">
+          {row.tempo ?? <em>Not set</em>}
+          {row.changes > 0 && <small title={`${row.changes} more tempo or time signature ${row.changes === 1 ? "change" : "changes"}`}>+{row.changes}</small>}
+        </span>
+        <span className="song-work">{work || <em>Nothing yet</em>}</span>
+        <span className="num">{dur ? formatTime(dur, false) : ""}</span>
+        <span className="num dim">{openedLabel(entry.openedAt)}</span>
+      </button>
+      <button className="song-forget" onClick={onForget} title="Remove from this list. Your work on it is kept." aria-label={`Remove ${row.title} from the list`}>
+        ×
+      </button>
+    </div>
+  );
+}
