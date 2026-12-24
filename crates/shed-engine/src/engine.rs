@@ -12,7 +12,7 @@ use crossbeam_channel::{bounded, Receiver, Sender};
 use crate::analysis::{Analyzer, KEYS};
 use crate::chroma;
 pub use crate::chroma::Chroma;
-pub use crate::click::Click;
+pub use crate::click::{Click, ClickKind};
 use crate::decode::{decode_file, resample_stereo, to_stereo};
 pub use crate::filter::Isolate;
 use crate::peaks::{compute_peaks, compute_rms, wave_detail, WaveDetail};
@@ -206,17 +206,17 @@ impl Engine {
         })))
     }
 
-    /// Metronome clicks at these times (seconds of the recording, with
-    /// accent for downbeats). `None` removes them.
-    pub fn set_clicks(&self, clicks: Option<Vec<(f64, bool)>>) -> Result<()> {
+    /// Metronome clicks at these times (seconds of the recording), each a
+    /// downbeat, beat or subdivision. `None` removes them.
+    pub fn set_clicks(&self, clicks: Option<Vec<(f64, ClickKind)>>) -> Result<()> {
         let sr = self.sample_rate as f64;
         self.send(Command::SetClicks(clicks.map(|c| {
             let mut v: Vec<Click> = c
                 .into_iter()
                 .filter(|(t, _)| *t >= 0.0)
-                .map(|(t, accent)| Click {
+                .map(|(t, kind)| Click {
                     frame: (t * sr).round() as usize,
-                    accent,
+                    kind,
                 })
                 .collect();
             v.sort_by_key(|c| c.frame);

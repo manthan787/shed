@@ -1,3 +1,4 @@
+import { defaultClick, type ClickSettings } from "./metronome";
 import type { Marker, Region } from "./types";
 import type { Grid } from "./grid";
 import type { Take } from "./licks";
@@ -43,6 +44,8 @@ export interface Settings {
   synthVolume: number;
   metronome: boolean;
   clickVolume: number;
+  /** Metronome pattern: subdivision, swing, which beats click. */
+  click: ClickSettings;
   /** Lead sheet pane: shown, its height, and how rhythms are written. */
   sheetOpen: boolean;
   sheetHeight: number;
@@ -95,7 +98,7 @@ export function loadMeta(path: string): TrackMeta | null {
 }
 export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
 
-export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0, sidebarWidth: 250, folded: [], instrument: "C" });
+export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, click: defaultClick(), sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0, sidebarWidth: 250, folded: [], instrument: "C" });
 export const saveSettings = (s: Settings) => localStorage.setItem("shed:settings", JSON.stringify(s));
 
 /** A song you've opened: the home screen lists these. */

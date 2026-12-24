@@ -1,6 +1,7 @@
 import { Section } from "./Section";
 import { sigLabel, type Grid, type TempoSegment } from "../lib/grid";
 import { formatTime } from "../lib/time";
+import { PATTERNS, SUBDIVISIONS, type ClickSettings } from "../lib/metronome";
 
 export type DetectState =
   | { kind: "idle" }
@@ -24,6 +25,9 @@ interface Props {
   onChange: (id: string, patch: Partial<Omit<TempoSegment, "id">>) => void;
   onRemove: (id: string) => void;
   onClickVolume: (v: number) => void;
+  click: ClickSettings;
+  onClick: (patch: Partial<ClickSettings>) => void;
+  onToggleMetronome: () => void;
 }
 
 const BEATS = [2, 3, 4, 5, 6, 7, 9, 12];
@@ -116,13 +120,56 @@ export function TempoPanel(p: Props) {
       {p.detect.kind === "none" && <p className="insp-hint detect-result">No steady beat found in {p.detectScope}. Tap along to set it.</p>}
 
       {s && (
-        <div className="tempo-foot">
-          {p.metronome && (
-            <label className="click-vol" title="Click volume">
-              <span className="insp-hint">Click</span>
-              <input type="range" min={0} max={100} value={Math.round(p.clickVolume * 100)} onChange={(e) => p.onClickVolume(Number(e.target.value) / 100)} />
+        <div className={`metro ${p.metronome ? "on" : ""}`}>
+          <div className="metro-head">
+            <label className="metro-toggle">
+              <input type="checkbox" checked={p.metronome} onChange={p.onToggleMetronome} />
+              <span>Metronome</span>
+              <kbd>K</kbd>
+            </label>
+            <input
+              className="metro-vol"
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(p.clickVolume * 100)}
+              onChange={(e) => p.onClickVolume(Number(e.target.value) / 100)}
+              aria-label="Click volume"
+              title="Click volume"
+            />
+          </div>
+          <div className="segmented metro-sub" role="radiogroup" aria-label="Subdivision">
+            {SUBDIVISIONS.map((d) => (
+              <button key={d.id} role="radio" aria-checked={p.click.sub === d.id} className={p.click.sub === d.id ? "on" : ""} title={d.title} onClick={() => p.onClick({ sub: d.id })}>
+                {d.label}
+              </button>
+            ))}
+          </div>
+          {p.click.sub === "swing8" && (
+            <label className="metro-swing" title="Where the offbeat lands: 50% is straight, 67% is triplet swing">
+              <span className="insp-hint">Swing</span>
+              <input type="range" min={50} max={75} value={Math.round(p.click.swing * 100)} onChange={(e) => p.onClick({ swing: Number(e.target.value) / 100 })} />
+              <span className="insp-hint num">{Math.round(p.click.swing * 100)}%</span>
             </label>
           )}
+          <div className="metro-row">
+            <select value={p.click.pattern} onChange={(e) => p.onClick({ pattern: e.target.value as ClickSettings["pattern"] })} aria-label="Which beats click">
+              {PATTERNS.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+            <label className="metro-accent" title="A higher click on beat 1">
+              <input type="checkbox" checked={p.click.accent} disabled={p.click.pattern === "backbeat"} onChange={(e) => p.onClick({ accent: e.target.checked })} />
+              <span>Accent beat 1</span>
+            </label>
+          </div>
+        </div>
+      )}
+
+      {s && (
+        <div className="tempo-foot">
           <button className="link danger" onClick={() => p.onRemove(s.id)}>
             {p.grid.length > 1 ? "Remove tempo change" : "Remove tempo"}
           </button>

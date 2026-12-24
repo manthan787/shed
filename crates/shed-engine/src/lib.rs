@@ -30,7 +30,7 @@ pub mod tempo;
 
 mod atomic;
 
-pub use engine::{Engine, TrackInfo};
+pub use engine::{ClickKind, Engine, TrackInfo};
 
 /// Errors produced by the engine.
 #[derive(Debug, thiserror::Error)]

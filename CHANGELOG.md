@@ -9,6 +9,7 @@
 - MusicXML exports keep both staves and voices
 
 **Tempo**
+- Metronome options in the Tempo panel: beats only, straight 8ths, swung 8ths (with a swing amount), triplets or 16ths, softer clicks between the beats; click every beat, only on 2 and 4, or only downbeats; accent beat 1 or not
 - Opening a song for the first time finds its tempo in the background, so the ruler shows bars straight away. Removing it sticks; Detect and tapping work as before
 
 ## v0.3.0: practice, chords and updates

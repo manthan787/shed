@@ -19,6 +19,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { clickTimes, defaultClick } from "./lib/metronome";
 import { appVersion, checkForUpdate, type AvailableUpdate } from "./lib/updates";
 import { chordsFromChroma, chordsFromNotes, replaceChords, transposeChord, type ChordSymbol } from "./lib/harmony";
 import { nameChord } from "./lib/chords";
@@ -40,7 +41,6 @@ import { TempoPanel, type DetectState } from "./components/TempoPanel";
 // Notation (VexFlow and its fonts) loads the first time the sheet opens.
 const SheetView = lazy(() => import("./components/SheetView").then((m) => ({ default: m.SheetView })));
 import {
-  beatsBetween,
   fitTaps,
   makeDownbeat,
   positionAt,
@@ -459,8 +459,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   useEffect(() => {
     if (!track) return;
     if (!settings.metronome || grid.length === 0) void engine.setClicks(null);
-    else void engine.setClicks(beatsBetween(grid, 0, duration, duration).map((b) => ({ time: b.time, accent: b.beat === 1 })));
-  }, [track, grid, settings.metronome, duration]);
+    else void engine.setClicks(clickTimes(grid, duration, settings.click ?? defaultClick()));
+  }, [track, grid, settings.metronome, settings.click, duration]);
   useEffect(() => void engine.setClickVolume(settings.clickVolume), [settings.clickVolume]);
 
   // Keep the playhead in view while playing.
@@ -1391,6 +1391,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                     setSelectedSegment(null);
                   }}
                   onClickVolume={(v) => setSettings((st) => ({ ...st, clickVolume: v }))}
+                  click={settings.click ?? defaultClick()}
+                  onClick={(patch) => setSettings((st) => ({ ...st, click: { ...(st.click ?? defaultClick()), ...patch } }))}
+                  onToggleMetronome={toggleMetronome}
                 />
               }
               onClearLoop={() => {

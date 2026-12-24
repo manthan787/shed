@@ -279,18 +279,18 @@ impl Renderer {
             return;
         }
         if heard >= from {
-            for (off, accent) in clicks_in(&clicks, from, heard, block) {
-                self.click.trigger(off, accent);
+            for (off, kind) in clicks_in(&clicks, from, heard, block) {
+                self.click.trigger(off, kind);
             }
         } else if let Some((start, end)) = self.loop_region {
             // Wrapped at the loop end: the tail of the pass, then the head.
             let tail = ((end.saturating_sub(from)) as f64 / speed as f64) as usize;
             let tail = tail.min(block);
-            for (off, accent) in clicks_in(&clicks, from, end, tail.max(1)) {
-                self.click.trigger(off, accent);
+            for (off, kind) in clicks_in(&clicks, from, end, tail.max(1)) {
+                self.click.trigger(off, kind);
             }
-            for (off, accent) in clicks_in(&clicks, start, heard, block - tail) {
-                self.click.trigger(tail + off, accent);
+            for (off, kind) in clicks_in(&clicks, start, heard, block - tail) {
+                self.click.trigger(tail + off, kind);
             }
         }
     }
@@ -578,7 +578,7 @@ mod tests {
         let (mut r, shared, tx) = setup(3.0);
         let clicks = vec![Click {
             frame: RATE as usize,
-            accent: true,
+            kind: crate::click::ClickKind::Downbeat,
         }];
         tx.send(Command::SetClicks(Some(Arc::new(clicks)))).unwrap();
         shared.speed.store(0.5);

@@ -87,7 +87,8 @@ export const engine = {
   sourceTime: () => invoke<number>("source_time"),
   detectTempo: (start: number, end: number) =>
     invoke<{ bpm: number; beats: number[]; confidence: number } | null>("detect_tempo", { start, end }),
-  setClicks: (clicks: { time: number; accent: boolean }[] | null) => invoke<void>("set_clicks", { clicks }),
+  /** Levels: 2 downbeat, 1 beat, 0 subdivision. */
+  setClicks: (clicks: { time: number; level: number }[] | null) => invoke<void>("set_clicks", { clicks }),
   setClickVolume: (volume: number) => invoke<void>("set_click_volume", { volume }),
   /** 0 off, 1 bass, 2 melody, 3 no bass, 4 no centre. */
   setIsolate: (mode: number) => invoke<void>("set_isolate", { mode }),

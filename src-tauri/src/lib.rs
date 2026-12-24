@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use shed_engine::Engine;
+use shed_engine::{ClickKind, Engine};
 use tauri::{Emitter, Manager, State};
 
 use midi::Midi;
@@ -272,14 +272,19 @@ async fn chroma(
 #[derive(Deserialize)]
 struct ClickDto {
     time: f64,
-    accent: bool,
+    /// 2 downbeat, 1 beat, 0 subdivision.
+    level: u8,
 }
 
 #[tauri::command]
 fn set_clicks(state: State<'_, AppState>, clicks: Option<Vec<ClickDto>>) -> Result<(), String> {
     state
         .engine()?
-        .set_clicks(clicks.map(|c| c.into_iter().map(|c| (c.time, c.accent)).collect()))
+        .set_clicks(clicks.map(|c| {
+            c.into_iter()
+                .map(|c| (c.time, ClickKind::from_level(c.level)))
+                .collect()
+        }))
         .map_err(|e| e.to_string())
 }
 
