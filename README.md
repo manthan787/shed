@@ -23,8 +23,11 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 - **A waveform you can zoom into like a DAW's**: peak and RMS drawing, zoom all the way down to individual samples to find transients, drag in the ruler to zoom, adjust waveform height, zoom to the cycle with `Z`
 - **Tempo and time signature, section by section**: tap the beat with `T` at any playback speed, or let Shed **detect the tempo** of the whole song, a section or the cycle. Give a section its own tempo or metre (a 3/4 bridge, a double-time shout chorus) and bar numbers carry on across the change. The ruler shows bars and beats, beat lines run through the waveform, cycles and sections snap to beats, and a **metronome click** (`K`) follows the grid.
 - **Lead sheet view** (`N`): your take or lick written out as notation while you transcribe, following playback. Swung eighths are written as plain eighths, like a jazz chart, and Shed tells you how much swing you actually played. Choose swing 8ths, straight 8ths, 16ths or triplets. Click a note to jump there. **Export MusicXML** for MuseScore, Sibelius, Dorico or Finale.
+- **Practise what you transcribed**: choose **Practise this lick** and Shed cycles it while you play along. Every pass is scored against the lick: notes hit, wrong and missed, how far ahead or behind the beat you were and how steady, and your swing next to the record's. Your notes are coloured by timing over the lick's outline, and a consistent offset can be counted as your setup's latency.
+- **Speed trainer**: start a cycle slow and let Shed raise the speed a step every few passes until you reach your target
+- **Isolate**: bring forward the bass, the melody range or everything but the bass, or cancel what's panned to the centre
+- **Song library**: the home screen lists every song you've worked on with its sections, tempo, takes and licks. Takes, sections, cycles, tempo and settings are **remembered for each song**.
 - **Keyboard-first**: press `?` in the app for every shortcut
-- Speed, pitch, cycle and sections are **remembered for each track**
 - Opens MP3, M4A/AAC, WAV, AIFF, FLAC, OGG and ALAC
 
 <table>
@@ -34,6 +37,9 @@ Named for *woodshedding*: going off alone to work on the hard stuff until you ca
 <tr>
 <td width="55%"><img src="docs/tempo.png" alt="A rubato intro with no grid, then the head at 112 BPM in 4/4 with bar numbers and beat lines"><br><sub>Tap or detect the tempo, section by section. Bars and beats line up with the waveform.</sub></td>
 <td width="45%"><img src="docs/licks.png" alt="A recorded lick on the MIDI track next to the lick library"><br><sub>Keep takes as licks, grouped and tagged.</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/practice.png" alt="A take scored against a lick: notes coloured by timing over the lick's outline, with 15 of 17 notes hit"><br><sub>Practise a lick and see each note: on time, close, off, wrong or missed.</sub></td>
 </tr>
 <tr>
 <td colspan="2"><img src="docs/zoom.png" alt="Waveform zoomed to 140 ms, showing individual cycles and a note attack"><br><sub>Zoom down to individual samples to find exactly where a note starts.</sub></td>
@@ -91,11 +97,12 @@ Tauri was chosen over a pure-Rust GUI because high-quality music notation render
 - [x] Lead sheet view with swing-aware notation and MusicXML export
 - [x] Song library on the home screen; takes saved with each song
 - [x] Windows and Linux builds, GitHub Releases with installers for every platform
+- [x] Speed trainer
+- [x] Isolate filter: bass, melody, no bass, no centre
+- [x] Playback assessment from MIDI: per-note timing, consistency, swing, latency calibration
 
 **Next**
-- [ ] Speed trainer: raise the tempo across cycle passes
-- [ ] Isolate filter to focus on the bass or the melody
-- [ ] **Playback assessment**: play a lick along with the record and get timing feedback (early/late per note, consistency, swing ratio), first from MIDI, then from **audio** (onset detection for any instrument, pitch tracking for single-note instruments), with latency calibration
+- [ ] **Assessment from audio**: score a played-in take from a microphone (onset detection for any instrument, pitch tracking for single-note instruments)
 - [ ] Notation, next steps: chord symbols over the staff, key signatures and sharps/flats by key, transposing instruments (B♭, E♭), PDF
 - [ ] Practice routines: exercises generated from licks (all 12 keys, rhythmic displacement, fragments, tempo ladders), scheduled by assessment scores
 - [ ] Spectrogram lane under the waveform
