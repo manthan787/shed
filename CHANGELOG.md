@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0: tempo and the lead sheet
 
 **Tempo and time signature**
 - Tap tempo (`T`): tap along at any playback speed; a missed or stray tap doesn't throw it off
@@ -14,6 +14,11 @@
 - Swing 8ths, straight 8ths, 16ths or triplets; swung eighths written as plain eighths, with the measured swing ratio
 - Syncopations tied across the beat, notes tied across bar lines, rests filled, chords merged
 - Click a note to seek; export MusicXML
+
+**Arrangement**
+- MIDI notes drawn as solid, outlined blocks with C guide lines; a taller MIDI track
+- Grid lines thin out as you zoom out instead of turning the lanes into stripes
+- Double-click a MIDI clip (or press `Z`) to zoom to the take
 
 ## v0.1.0 (first preview)
 

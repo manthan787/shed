@@ -3261,7 +3261,7 @@ dependencies = [
 
 [[package]]
 name = "shed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "midir",
  "serde",
@@ -3275,7 +3275,7 @@ dependencies = [
 
 [[package]]
 name = "shed-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "audioadapter-buffers",
  "cpal",

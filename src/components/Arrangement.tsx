@@ -12,6 +12,9 @@ export const RULER_H = 30;
 /** Top of the ruler (below the marker and tempo lanes). */
 const RULER_Y = MARKER_H + TEMPO_H;
 const TOP = RULER_Y + RULER_H;
+/** The MIDI track's share of the track area, and its minimum height. */
+const MIDI_SHARE = 0.42;
+const MIDI_MIN_H = 110;
 const EDGE_PX = 6;
 const DRAG_PX = 3;
 const SNAP_PX = 8;
@@ -317,7 +320,7 @@ export function Arrangement(props: Props) {
     const rx0 = tToX(0);
     const rx1 = tToX(duration);
     const trackH = h - TOP;
-    const midiH = Math.round(Math.max(90, trackH * 0.36));
+    const midiH = Math.round(Math.max(MIDI_MIN_H, trackH * MIDI_SHARE));
     const ry = TOP + 6;
     const rh = trackH - midiH - 12;
     const head = 18;
@@ -448,17 +451,17 @@ export function Arrangement(props: Props) {
       ctx.fillText(clip.label, Math.max(x0, 0) + 6, mTop + mhead / 2 + 0.5);
       if (clip.notes.length) {
         const pitches = clip.notes.map((n) => n.pitch);
-        let lo = Math.min(...pitches) - 1;
-        let hi = Math.max(...pitches) + 1;
-        if (hi - lo < 12) {
+        let lo = Math.min(...pitches);
+        let hi = Math.max(...pitches);
+        if (hi - lo < 9) {
           const midP = (hi + lo) / 2;
-          lo = Math.floor(midP - 6);
-          hi = Math.ceil(midP + 6);
+          lo = Math.floor(midP - 4.5);
+          hi = Math.ceil(midP + 4.5);
         }
         const area = mH - mhead - 8;
-        // Rows between 4 and 11 px: notes stay visible, and a short line
+        // Rows between 6 and 12 px: notes stay visible, and a short line
         // doesn't turn into fat blocks.
-        const rowH = Math.min(11, Math.max(4, area / (hi - lo + 1)));
+        const rowH = Math.min(12, Math.max(6, area / (hi - lo + 1)));
         const rollTop = mTop + mhead + 4 + Math.max(0, (area - rowH * (hi - lo + 1)) / 2);
         const yOfPitch = (p: number) => rollTop + (hi - p) * rowH;
         // A faint line at each C for orientation.
@@ -469,7 +472,7 @@ export function Arrangement(props: Props) {
           const nx1 = Math.max(nx0 + 3, tToX(n.end));
           if (nx1 < 0 || nx0 > w) continue;
           const ny = yOfPitch(n.pitch);
-          const nh = Math.max(3, rowH - 1);
+          const nh = Math.max(5, rowH - 1);
           ctx.globalAlpha = 0.72 + 0.28 * (n.velocity / 127);
           roundRect(ctx, nx0, ny, nx1 - nx0, nh, Math.min(2, nh / 2));
           ctx.fillStyle = c.midiNote;
@@ -628,7 +631,7 @@ export function Arrangement(props: Props) {
     return best;
   };
 
-  const midiTop = () => TOP + (size.h - TOP) - Math.round(Math.max(90, (size.h - TOP) * 0.36));
+  const midiTop = () => TOP + (size.h - TOP) - Math.round(Math.max(MIDI_MIN_H, (size.h - TOP) * MIDI_SHARE));
   const chipAt = (x: number) => chips.current.find((c) => x >= c.x0 && x <= c.x1) ?? null;
   const segmentAtTime = (t: number) => {
     let found: TempoSegment | null = null;
