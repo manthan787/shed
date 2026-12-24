@@ -18,6 +18,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
 import { Arrangement, clipRegion, type LaneHit, type MidiClip } from "./components/Arrangement";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { SaveLickDialog, type LickDetails } from "./components/SaveLickDialog";
@@ -152,8 +153,17 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const loopRef = useRef<{ loop: Region | null; enabled: boolean }>({ loop: null, enabled: false });
   loopRef.current = { loop, enabled: loopEnabled };
 
+  // Speed trainer: counts passes of the cycle and steps the speed up.
+  const [trainerOn, setTrainerOn] = useState(false);
+  const [passes, setPasses] = useState(0);
+  const trainerOnRef = useRef(false);
+  trainerOnRef.current = trainerOn;
+
   useEffect(() => {
     const unlisten = listen<PlaybackEvent>("playback", ({ payload }) => {
+      const { loop: lp, enabled } = loopRef.current;
+      if (trainerOnRef.current && enabled && lp && payload.playing && last.current.playing && wrapped(last.current.pos, payload.position, lp))
+        setPasses((n) => n + 1);
       last.current = { pos: payload.position, at: performance.now(), playing: payload.playing };
       setPlaying(payload.playing);
       // Stopping playback ends a recording.
@@ -269,6 +279,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setSelectedTake(takes.some((t) => t.id === s.selectedTake) ? s.selectedTake : null);
       setClipActive(false);
       setUndo(null);
+      setTrainerOn(false);
       setAmpZoom(1);
       setGuideOn(false);
       setLoop(s.loop);
@@ -317,6 +328,26 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       un.then((f) => f());
     };
   }, [loadPath]);
+
+  // ---------- Speed trainer ----------
+  const startTrainer = useCallback(() => {
+    if (!loop) return;
+    setPasses(0);
+    setTrainerOn(true);
+    setLoopEnabled(true);
+    setSpeed(settings.trainer.from);
+  }, [loop, settings.trainer.from]);
+  useEffect(() => {
+    if (!trainerOn) return;
+    const next = trainerSpeed(settings.trainer, passes);
+    setSpeed(next);
+    if (passes > 0 && passesToNextStep(settings.trainer, passes) === null && passesToNextStep(settings.trainer, passes - 1) !== null)
+      setNotice(`Speed trainer reached ${Math.round(next * 100)}%.`);
+  }, [trainerOn, passes, settings.trainer]);
+  // No cycle, no trainer.
+  useEffect(() => {
+    if (!loop || !loopEnabled) setTrainerOn(false);
+  }, [loop, loopEnabled]);
 
   // ---------- Engine sync & persistence ----------
   useEffect(() => void engine.setSpeed(speed), [speed]);
@@ -1119,7 +1150,16 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               volume={volume}
               loop={loop}
               loopEnabled={loopEnabled}
-              onSpeed={setSpeed}
+              onSpeed={(v) => {
+                setSpeed(v);
+                setTrainerOn(false);
+              }}
+              trainer={settings.trainer}
+              trainerOn={trainerOn}
+              trainerPasses={passes}
+              hasCycle={!!loop}
+              onTrainerChange={(t) => setSettings((st) => ({ ...st, trainer: t }))}
+              onTrainerToggle={() => (trainerOn ? setTrainerOn(false) : startTrainer())}
               onSemitones={setSemitones}
               onCents={setCents}
               onVolume={setVolume}

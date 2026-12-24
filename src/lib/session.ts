@@ -1,6 +1,7 @@
 import type { Marker, Region } from "./types";
 import type { Grid } from "./grid";
 import type { Take } from "./licks";
+import { defaultTrainer, type TrainerSettings } from "./trainer";
 
 /** Per-track practice state, remembered between launches. */
 export interface Session {
@@ -35,6 +36,7 @@ export interface Settings {
   sheetOpen: boolean;
   sheetHeight: number;
   feel: "swing8" | "straight8" | "sixteenth" | "triplet";
+  trainer: TrainerSettings;
 }
 
 export const defaultSession = (): Session => ({
@@ -70,7 +72,7 @@ export function loadMeta(path: string): TrackMeta | null {
 }
 export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
 
-export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8" });
+export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer() });
 export const saveSettings = (s: Settings) => localStorage.setItem("shed:settings", JSON.stringify(s));
 
 /** A song you've opened: the home screen lists these. */

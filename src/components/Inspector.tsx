@@ -1,3 +1,4 @@
+import { passesToNextStep, trainerSpeed, type TrainerSettings } from "../lib/trainer";
 import type { Track } from "../lib/engine";
 import type { TrackMeta } from "../lib/session";
 import type { Region } from "../lib/types";
@@ -14,6 +15,12 @@ interface Props {
   loop: Region | null;
   loopEnabled: boolean;
   onSpeed: (v: number) => void;
+  trainer: TrainerSettings;
+  trainerOn: boolean;
+  trainerPasses: number;
+  hasCycle: boolean;
+  onTrainerChange: (t: TrainerSettings) => void;
+  onTrainerToggle: () => void;
   onSemitones: (v: number) => void;
   onCents: (v: number) => void;
   onVolume: (v: number) => void;
@@ -79,6 +86,7 @@ export function Inspector(p: Props) {
             </button>
           ))}
         </div>
+        <SpeedTrainer {...p} />
       </Row>
 
       <Row label="Transpose" value={`${p.semitones > 0 ? "+" : ""}${p.semitones} st`}>
@@ -180,5 +188,63 @@ function NotesSection(p: Props) {
         </>
       )}
     </Row>
+  );
+}
+
+/** A percentage field for the trainer: typed as whole percents, stored as fractions. */
+function Pct({ value, onChange, min, max, label }: { value: number; onChange: (v: number) => void; min: number; max: number; label: string }) {
+  return (
+    <input
+      className="trainer-num"
+      type="number"
+      aria-label={label}
+      min={min}
+      max={max}
+      value={Math.round(value * 100)}
+      onChange={(e) => {
+        const v = Number(e.target.value);
+        if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, v)) / 100);
+      }}
+    />
+  );
+}
+
+function SpeedTrainer(p: Props) {
+  const t = p.trainer;
+  const set = (patch: Partial<TrainerSettings>) => p.onTrainerChange({ ...t, ...patch });
+  const next = passesToNextStep(t, p.trainerPasses);
+  return (
+    <div className={`trainer ${p.trainerOn ? "on" : ""}`}>
+      <div className="trainer-head">
+        <span>Speed trainer</span>
+        <button className={p.trainerOn ? "on" : ""} onClick={p.onTrainerToggle} disabled={!p.hasCycle && !p.trainerOn}>
+          {p.trainerOn ? "Stop" : "Start"}
+        </button>
+      </div>
+      <div className="trainer-form">
+        From <Pct label="Start speed" value={t.from} min={25} max={150} onChange={(from) => set({ from })} />% to{" "}
+        <Pct label="Target speed" value={t.to} min={25} max={150} onChange={(to) => set({ to })} />%, up{" "}
+        <Pct label="Step" value={t.step} min={1} max={25} onChange={(step) => set({ step })} />% every{" "}
+        <input
+          className="trainer-num"
+          type="number"
+          aria-label="Passes per step"
+          min={1}
+          max={16}
+          value={t.every}
+          onChange={(e) => set({ every: Math.min(16, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+        />{" "}
+        {t.every === 1 ? "pass" : "passes"}.
+      </div>
+      <p className="insp-hint">
+        {!p.hasCycle
+          ? "Set a cycle first: the speed goes up each time it comes round."
+          : !p.trainerOn
+            ? "Starts the cycle at the first speed."
+            : next === null
+              ? `Done: at ${Math.round(trainerSpeed(t, p.trainerPasses) * 100)}% after ${p.trainerPasses} passes.`
+              : `Pass ${p.trainerPasses + 1}. Next step in ${next} ${next === 1 ? "pass" : "passes"}.`}
+      </p>
+    </div>
   );
 }
