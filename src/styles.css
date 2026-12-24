@@ -1469,18 +1469,33 @@ button.link.danger:hover {
 .sheet-score svg {
   display: block;
 }
+/* Ink: VexFlow writes fill and stroke as attributes, and some parts (stems,
+   flags, ties) fall back to black in WebKit. CSS beats presentation
+   attributes, so this colours everything it drew. */
+.sheet-score svg [fill]:not([fill="none"]) {
+  fill: var(--text);
+}
+.sheet-score svg [stroke]:not([stroke="none"]) {
+  stroke: var(--text);
+}
+.sheet-score svg text {
+  fill: var(--text);
+}
 .sheet-score .sn {
   cursor: pointer;
 }
-.sheet-score .sn:hover path,
-.sheet-score .sn:hover rect {
+.sheet-score .sn:hover [fill]:not([fill="none"]),
+.sheet-score .sn:hover text {
   fill: #8db4ff;
+}
+.sheet-score .sn:hover [stroke]:not([stroke="none"]) {
   stroke: #8db4ff;
 }
-.sheet-score .sn.now path,
-.sheet-score .sn.now rect,
+.sheet-score .sn.now [fill]:not([fill="none"]),
 .sheet-score .sn.now text {
   fill: var(--accent);
+}
+.sheet-score .sn.now [stroke]:not([stroke="none"]) {
   stroke: var(--accent);
 }
 .sheet-empty {
