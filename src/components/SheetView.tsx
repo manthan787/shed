@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Accidental, Beam, Dot, Formatter, Fraction, Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice } from "vexflow/bravura";
+import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, type StemmableNote } from "vexflow/bravura";
 import { engine, type TimedNote } from "../lib/engine";
 import type { Grid } from "../lib/grid";
-import { buildSheet, chooseClef, FEELS, toMusicXml, vexKey, type Feel, type NoteValue } from "../lib/notation";
-import { beatsBetween } from "../lib/grid";
-import { tidyChord, transposeChord, type ChordSymbol } from "../lib/harmony";
+import { buildScore, FEELS, toMusicXml, vexKey, type Feel, type NoteValue } from "../lib/notation";
+import { beatsBetween, guessGrid } from "../lib/grid";
+import { chordSpans } from "../lib/harmony";
+import { hasVoicings, tidyChord, transposeChord, type ChordSymbol } from "../lib/harmony";
 import { detectKey, instrument, INSTRUMENTS, keyName, transposeFifths, vexKeySpec } from "../lib/keys";
 
 const MAJ = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
@@ -34,14 +35,24 @@ interface Props {
   /** Chord symbols for this song (concert pitch, recording time). */
   chords: ChordSymbol[];
   onChordsChange: (c: ChordSymbol[]) => void;
-  /** `sharps`: the key uses sharps, so name roots with them. */
-  onSuggestChords: (from: number, to: number, sharps: boolean) => void;
+  /** Chord spans (two a bar) over the written bars; `sharps`: the key uses sharps. */
+  onSuggestChords: (spans: [number, number][], sharps: boolean) => void;
   suggesting: boolean;
+  /** One staff, a piano grand staff, or decide from the notes. */
+  staves: "auto" | "single" | "piano";
+  onStaves: (s: "auto" | "single" | "piano") => void;
+  /** Name chords from the notes played (piano voicings) instead of the recording. */
+  onChordsFromNotes: (spans: [number, number][], sharps: boolean) => void;
+  /** No tempo set: find the beat in the recording around `from..to`. */
+  onFindBeat: (from: number, to: number) => void;
+  findingBeat: boolean;
   onResize: (h: number) => void;
   onClose: () => void;
 }
 
 const LINE_H = 146;
+/** Distance from one staff to the next in a piano score. */
+const STAFF_GAP = 96;
 /** Room above each stave for chord symbols. */
 const CHORD_ROOM = 30;
 const MARGIN = 14;
@@ -75,7 +86,12 @@ export function SheetView(p: Props) {
     return () => ro.disconnect();
   }, []);
 
+  // Without a tempo, bars come from the take's own pulse until one is set.
+  const guessed = p.grid.length === 0;
+  const grid = useMemo(() => (p.grid.length ? p.grid : guessGrid(p.notes)), [p.grid, p.notes]);
   const inst = instrument(p.instrument);
+  const voicings = useMemo(() => hasVoicings(p.notes), [p.notes]);
+  const [chordMenu, setChordMenu] = useState(false);
   const autoKey = useMemo(() => detectKey(p.notes), [p.notes]);
   const concertKey = p.keyFifths ?? autoKey?.fifths ?? 0;
   // The signature doesn't say major or minor: trust detection when it agrees.
@@ -83,8 +99,13 @@ export function SheetView(p: Props) {
   // Transposing instruments read up from concert pitch, always in treble clef.
   const fifths = inst.semitones ? transposeFifths(concertKey, inst.semitones) : concertKey;
   const written = useMemo(() => (inst.semitones ? p.notes.map((n) => ({ ...n, pitch: n.pitch + inst.semitones })) : p.notes), [p.notes, inst.semitones]);
-  const clef = useMemo(() => (inst.semitones ? "treble" : chooseClef(p.notes)), [p.notes, inst.semitones]);
-  const sheet = useMemo(() => buildSheet(written, p.grid, p.duration, p.feel), [written, p.grid, p.duration, p.feel]);
+  // Horns read one line; a piano take spread over both hands gets a grand staff.
+  const score = useMemo(
+    () => buildScore(written, grid, p.duration, p.feel, inst.semitones ? "single" : p.staves),
+    [written, grid, p.duration, p.feel, inst.semitones, p.staves],
+  );
+  const sheet = score.staves[0].sheet;
+  const clef = score.staves[0].clef;
 
   // ---------- Engrave ----------
   useEffect(() => {
@@ -99,10 +120,12 @@ export function SheetView(p: Props) {
       return;
     }
 
+    const grand = score.staves.length > 1;
+    const lineH = grand ? LINE_H + STAFF_GAP : LINE_H;
     const perLine = width < 560 ? 2 : width < 1500 ? 4 : 6;
     const lines = Math.ceil(sheet.measures.length / perLine);
     const renderer = new Renderer(host, Renderer.Backends.SVG);
-    renderer.resize(width, lines * LINE_H + CHORD_ROOM);
+    renderer.resize(width, lines * lineH + CHORD_ROOM);
     const ctx = renderer.getContext();
     const ink = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#ecedf0";
     ctx.setFillStyle(ink);
@@ -110,95 +133,150 @@ export function SheetView(p: Props) {
 
     const staveW = (width - MARGIN * 2) / perLine;
     const ties: { first: StaveNote | null; last: StaveNote | null; n: number }[] = [];
-    let pending: { note: StaveNote; line: number; n: number } | null = null;
+    /** A tie waiting for its next note, by staff and voice. */
+    const pending = new Map<string, { note: StaveNote; line: number; n: number }>();
     let prevSig = "";
 
     sheet.measures.forEach((m, i) => {
       const line = Math.floor(i / perLine);
       const col = i % perLine;
-      const stave = new Stave(MARGIN + col * staveW, CHORD_ROOM + line * LINE_H, staveW);
       const sig = `${m.beats}/${m.unit}`;
-      if (col === 0) {
-        stave.addClef(clef);
-        if (fifths !== 0) stave.addKeySignature(vexKeySpec(fifths));
-        stave.setMeasure(m.bar);
-      }
-      if (i === 0 || sig !== prevSig) stave.addTimeSignature(sig);
+      const newSig = i === 0 || sig !== prevSig;
       prevSig = sig;
-      stave.setContext(ctx).draw();
 
-      const notes = m.values.map((v) => {
-        const rest = v.pitches === null;
-        const note = new StaveNote({
-          keys: rest ? [clef === "bass" ? "d/3" : "b/4"] : v.pitches!.map((pt) => vexKey(pt, fifths, minor)),
-          duration: `${v.duration}${rest ? "r" : ""}`,
-          dots: v.dots,
-          clef,
-          autoStem: true,
-        });
-        if (v.dots) Dot.buildAndAttach([note], { all: true });
-        return note;
-      });
-      const voice = new Voice({ numBeats: m.beats, beatValue: m.unit }).setMode(Voice.Mode.SOFT).addTickables(notes);
-      Accidental.applyAccidentals([voice], vexKeySpec(fifths));
-
-      // Triplets: consecutive triplet values within one beat form a group.
-      const tuplets: Tuplet[] = [];
-      let group: StaveNote[] = [];
-      let groupBeat = -1;
-      const flush = () => {
-        if (group.length) tuplets.push(new Tuplet(group, { numNotes: 3, notesOccupied: 2, bracketed: group.some((n) => n.isRest()) }));
-        group = [];
-      };
-      m.values.forEach((v, k) => {
-        if (!v.triplet || v.beat !== groupBeat) flush();
-        if (v.triplet) {
-          group.push(notes[k]);
-          groupBeat = v.beat;
+      // Staves for this bar, top to bottom.
+      const parts = score.staves.map((st, k) => {
+        const stave = new Stave(MARGIN + col * staveW, CHORD_ROOM + line * lineH + k * STAFF_GAP, staveW);
+        if (col === 0) {
+          stave.addClef(st.clef);
+          if (fifths !== 0) stave.addKeySignature(vexKeySpec(fifths));
+          if (k === 0) stave.setMeasure(m.bar);
         }
+        if (newSig) stave.addTimeSignature(sig);
+        return { st, stave, m: st.sheet.measures[i] };
       });
-      flush();
+      // Notes start at the same x on every staff.
+      const startX = Math.max(...parts.map((x) => x.stave.getNoteStartX()));
+      parts.forEach(({ stave }) => {
+        stave.setNoteStartX(startX);
+        stave.setContext(ctx).draw();
+      });
+      if (grand) {
+        const [top, bottom] = [parts[0].stave, parts[parts.length - 1].stave];
+        if (col === 0) {
+          new StaveConnector(top, bottom).setType("brace").setContext(ctx).draw();
+          new StaveConnector(top, bottom).setType("singleLeft").setContext(ctx).draw();
+        }
+        new StaveConnector(top, bottom).setType("singleRight").setContext(ctx).draw();
+      }
 
-      const beamGroup = m.unit === 8 ? new Fraction(3, 8) : new Fraction(1, m.unit);
-      const beams = Beam.generateBeams(notes, { groups: [beamGroup] });
-      new Formatter().joinVoices([voice]).format([voice], Math.max(40, stave.getNoteEndX() - stave.getNoteStartX() - 8));
-      voice.draw(ctx, stave);
-      const start = m.values[0]?.time ?? 0;
-      const end = m.values[m.values.length - 1]?.end ?? start;
+      // Each staff has one voice, or two (melody stems up, held notes stems down).
+      const built = parts.map(({ st }) => {
+        const sheets = [st.sheet, ...(st.inner ? [st.inner] : [])];
+        const multi = sheets.length > 1;
+        const voices = sheets.map((vs, vi) => {
+          const values = vs.measures[i]?.values ?? [];
+          const notes: StemmableNote[] = values.map((v) => {
+            const rest = v.pitches === null;
+            // The lower voice's rests would clutter the staff: keep the time, hide the rest.
+            if (rest && vi > 0) return new GhostNote({ duration: v.duration, dots: v.dots });
+            const note = new StaveNote({
+              keys: rest ? [st.clef === "bass" ? "d/3" : "b/4"] : v.pitches!.map((pt) => vexKey(pt, fifths, minor)),
+              duration: `${v.duration}${rest ? "r" : ""}`,
+              dots: v.dots,
+              clef: st.clef,
+              ...(multi ? { stemDirection: vi === 0 ? 1 : -1 } : { autoStem: true }),
+            });
+            if (v.dots) Dot.buildAndAttach([note], { all: true });
+            return note;
+          });
+          const voice = new Voice({ numBeats: m.beats, beatValue: m.unit }).setMode(Voice.Mode.SOFT).addTickables(notes);
+
+          // Triplets: consecutive triplet values within one beat form a group.
+          const tuplets: Tuplet[] = [];
+          let group: StemmableNote[] = [];
+          let groupBeat = -1;
+          const flush = () => {
+            if (group.length) tuplets.push(new Tuplet(group, { numNotes: 3, notesOccupied: 2, bracketed: group.some((n) => n.isRest()) || vi > 0 }));
+            group = [];
+          };
+          values.forEach((v, k) => {
+            if (!v.triplet || v.beat !== groupBeat) flush();
+            if (v.triplet) {
+              group.push(notes[k]);
+              groupBeat = v.beat;
+            }
+          });
+          flush();
+          const beamGroup = m.unit === 8 ? new Fraction(3, 8) : new Fraction(1, m.unit);
+          const real = notes.filter((n): n is StaveNote => n instanceof StaveNote);
+          const beams = Beam.generateBeams(real, {
+            groups: [beamGroup],
+            ...(multi ? { stemDirection: vi === 0 ? 1 : -1, maintainStemDirections: true } : {}),
+          });
+          return { values, notes, voice, tuplets, beams };
+        });
+        Accidental.applyAccidentals(
+          voices.map((v) => v.voice),
+          vexKeySpec(fifths),
+        );
+        return voices;
+      });
+
+      // Format all staves together so beats line up between the hands.
+      const fmt = new Formatter();
+      built.forEach((vs) => fmt.joinVoices(vs.map((v) => v.voice)));
+      const stave0 = parts[0].stave;
+      fmt.format(
+        built.flatMap((vs) => vs.map((v) => v.voice)),
+        Math.max(40, stave0.getNoteEndX() - stave0.getNoteStartX() - 8),
+      );
+      built.forEach((vs, k) => vs.forEach((v) => v.voice.draw(ctx, parts[k].stave)));
+
+      const top = built[0][0];
+      const start = top.values[0]?.time ?? 0;
+      const end = top.values[top.values.length - 1]?.end ?? start;
       // The highest point in the bar (stems and beams), so chords clear it.
-      const tops = notes.map((n) => n.getBoundingBox()?.getY() ?? Infinity);
+      const tops = top.notes.map((n) => n.getBoundingBox()?.getY() ?? Infinity);
       bars.push({
         line,
-        top: Math.min(stave.getYForLine(0) - 8, ...tops),
-        y: stave.getYForLine(0),
+        top: Math.min(stave0.getYForLine(0) - 8, ...tops),
+        y: stave0.getYForLine(0),
         start,
         end,
-        x0: stave.getX(),
-        x1: stave.getX() + stave.getWidth(),
-        points: [...m.values.map((v, k) => [v.time, notes[k].getAbsoluteX()] as [number, number]), [end, stave.getNoteEndX()]],
+        x0: stave0.getX(),
+        x1: stave0.getX() + stave0.getWidth(),
+        points: [...top.values.map((v, k) => [v.time, top.notes[k].getAbsoluteX()] as [number, number]), [end, stave0.getNoteEndX()]],
       });
-      beams.forEach((b) => b.setContext(ctx).draw());
-      tuplets.forEach((t) => t.setContext(ctx).draw());
 
-      m.values.forEach((v, k) => {
-        const note = notes[k];
-        if (pending && v.pitches) {
-          if (pending.line === line) ties.push({ first: pending.note, last: note, n: v.pitches.length });
-          else {
-            // Across a line break: half a tie on each side.
-            ties.push({ first: pending.note, last: null, n: pending.n });
-            ties.push({ first: null, last: note, n: v.pitches.length });
-          }
-          pending = null;
-        }
-        if (v.tieNext && v.pitches) pending = { note, line, n: v.pitches.length };
-        const el = note.getSVGElement();
-        if (el && v.pitches) {
-          el.setAttribute("data-t", String(v.time));
-          el.classList.add("sn");
-          drawn.current.push({ el, v });
-        }
-      });
+      built.forEach((vs, si) =>
+        vs.forEach((x, vi) => {
+          x.beams.forEach((b) => b.setContext(ctx).draw());
+          x.tuplets.forEach((t) => t.setContext(ctx).draw());
+          const key = `${si}:${vi}`;
+          x.values.forEach((v, k) => {
+            const note = x.notes[k];
+            if (!(note instanceof StaveNote)) return;
+            const pend = pending.get(key);
+            if (pend && v.pitches) {
+              if (pend.line === line) ties.push({ first: pend.note, last: note, n: Math.min(pend.n, v.pitches.length) });
+              else {
+                // Across a line break: half a tie on each side.
+                ties.push({ first: pend.note, last: null, n: pend.n });
+                ties.push({ first: null, last: note, n: v.pitches.length });
+              }
+              pending.delete(key);
+            }
+            if (v.tieNext && v.pitches) pending.set(key, { note, line, n: v.pitches.length });
+            const el = note.getSVGElement();
+            if (el && v.pitches) {
+              el.setAttribute("data-t", String(v.time));
+              el.classList.add("sn");
+              drawn.current.push({ el, v });
+            }
+          });
+        }),
+      );
     });
 
     for (const t of ties) {
@@ -208,7 +286,7 @@ export function SheetView(p: Props) {
     // One chord baseline per line, just above its highest note.
     for (const b of bars) b.chordY = Math.min(...bars.filter((x) => x.line === b.line).map((x) => x.top)) - 26;
     setLayout(bars);
-  }, [sheet, clef, width, ready, fifths, minor]);
+  }, [score, sheet, width, ready, fifths, minor]);
 
   // ---------- Chord symbols ----------
   const shown = useMemo(
@@ -235,7 +313,7 @@ export function SheetView(p: Props) {
     const r = e.currentTarget.parentElement!.getBoundingClientRect();
     const x = e.clientX - r.left;
     const t = timeAt(bar, x);
-    const beats = beatsBetween(p.grid, bar.start, bar.end, p.duration).map((b) => b.time);
+    const beats = beatsBetween(grid, bar.start, bar.end, p.duration).map((b) => b.time);
     const snapped = beats.length ? beats.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a)) : t;
     const existing = p.chords.find((c) => Math.abs(c.time - snapped) < 1e-3);
     setEditing({ time: snapped, id: existing?.id, x: xAt(bar, snapped), y: b0(bar), value: existing ? existing.name : "" });
@@ -265,11 +343,20 @@ export function SheetView(p: Props) {
     window.addEventListener("pointerup", up);
   };
 
+  /** The span of the written bars. */
+  const range = (): [number, number] => {
+    const ms = sheet.measures;
+    const from = ms[0]?.values[0]?.time ?? 0;
+    const last = ms[ms.length - 1]?.values ?? [];
+    return [from, last[last.length - 1]?.end ?? from];
+  };
+  const spans = () => chordSpans(grid, ...range(), p.duration);
+
   const empty =
-    p.grid.length === 0
-      ? "Set a tempo first: tap T along with the song, or use Detect. Then notes can be placed in bars."
-      : p.notes.length === 0
-        ? "Record a take with R, or pick a lick, to see it written out."
+    p.notes.length === 0
+      ? "Record a take with R, or pick a lick, to see it written out."
+      : sheet.measures.length === 0
+        ? "Too few notes to find a pulse. Set a tempo (tap T along with the song, or Detect) to put them in bars."
         : null;
 
   return (
@@ -290,19 +377,66 @@ export function SheetView(p: Props) {
           </span>
         )}
         <span className="sheet-spacer" />
-        <button
-          className="tool"
-          disabled={sheet.measures.length === 0 || p.suggesting}
-          onClick={() => {
-            const ms = sheet.measures;
-            const from = ms[0].values[0]?.time ?? 0;
-            const last = ms[ms.length - 1].values;
-            p.onSuggestChords(from, last[last.length - 1]?.end ?? from, concertKey > 0);
-          }}
-          title="Listen to the recording under these bars and suggest chord symbols. Click a chord to change it, or above the staff to add one."
-        >
-          {p.suggesting ? "Listening…" : "Suggest chords"}
-        </button>
+        <div className="sheet-menu">
+          <button
+            className="tool"
+            disabled={sheet.measures.length === 0 || p.suggesting}
+            aria-haspopup="menu"
+            aria-expanded={chordMenu}
+            onClick={() => setChordMenu((o) => !o)}
+            title="Fill in chord symbols, two a bar. Click a chord to change it, or above the staff to add one."
+          >
+            {p.suggesting ? "Listening…" : "Chords"} <span className="caret">▾</span>
+          </button>
+          {chordMenu && (
+            <div className="sheet-menu-list" role="menu" onPointerLeave={() => setChordMenu(false)}>
+              <button
+                role="menuitem"
+                disabled={!voicings}
+                onClick={() => {
+                  setChordMenu(false);
+                  p.onChordsFromNotes(spans(), concertKey > 0);
+                }}
+              >
+                <strong>Name the chords I played</strong>
+                <span>{voicings ? "From the voicings in this take" : "Needs chords in the take (three or more notes together)"}</span>
+              </button>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setChordMenu(false);
+                  p.onSuggestChords(spans(), concertKey > 0);
+                }}
+              >
+                <strong>Listen to the recording</strong>
+                <span>Suggest the band’s chords under these bars</span>
+              </button>
+              {p.chords.some((c) => c.time >= range()[0] - 1e-3 && c.time < range()[1]) && (
+                <button
+                  role="menuitem"
+                  className="danger"
+                  onClick={() => {
+                    setChordMenu(false);
+                    const [a, b] = range();
+                    p.onChordsChange(p.chords.filter((c) => c.time < a - 1e-3 || c.time >= b));
+                  }}
+                >
+                  <strong>Clear chords here</strong>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        {!inst.semitones && (
+          <label className="sheet-select" title="One staff, or two for a piano part (right and left hand)">
+            <span>Staff</span>
+            <select value={p.staves} onChange={(e) => p.onStaves(e.target.value as Props["staves"])}>
+              <option value="auto">{p.staves === "auto" ? (score.staves.length > 1 ? "Auto: piano" : "Auto: single") : "Auto"}</option>
+              <option value="single">Single</option>
+              <option value="piano">Piano</option>
+            </select>
+          </label>
+        )}
         <label className="sheet-select" title="The key sets the signature and how sharps and flats are spelled">
           <span>Key</span>
           <select value={p.keyFifths === null ? "auto" : String(p.keyFifths)} onChange={(e) => p.onKey(e.target.value === "auto" ? null : Number(e.target.value))}>
@@ -332,11 +466,11 @@ export function SheetView(p: Props) {
           disabled={sheet.measures.length === 0}
           onClick={() => {
             const title = inst.semitones ? `${p.title} (${inst.id.startsWith("Bb") ? "B♭" : inst.id.startsWith("Eb") ? "E♭" : inst.id})` : p.title;
-            p.onExport(toMusicXml(sheet, title, clef, { chords: p.chords.map((c) => ({ time: c.time, name: inst.semitones ? transposeChord(c.name, inst.semitones, fifths > 0) : c.name })), fifths, minor, semitones: inst.semitones, partName: inst.semitones ? inst.label : "Transcription" }), title);
+            p.onExport(toMusicXml(score, title, clef, { chords: p.chords.map((c) => ({ time: c.time, name: inst.semitones ? transposeChord(c.name, inst.semitones, fifths > 0) : c.name })), fifths, minor, semitones: inst.semitones, partName: inst.semitones ? inst.label : undefined }), title);
           }}
-          title="Open in MuseScore, Sibelius, Dorico or Finale"
+          title="Export as MusicXML, to open in MuseScore, Sibelius, Dorico or Finale"
         >
-          Export MusicXML
+          Export
         </button>
         <button className="tool" onClick={p.onClose} title="Hide the lead sheet (N)" aria-label="Hide lead sheet">
           ×
@@ -358,6 +492,16 @@ export function SheetView(p: Props) {
               {p.title}
               {inst.semitones ? <small> {inst.label}</small> : null}
             </h1>
+            {guessed && (
+              <p className="sheet-guess">
+                <span>
+                  Bars guessed from your playing at {Math.round(grid[0]?.bpm ?? 0)} BPM. The song has no tempo yet, so these may not match its bars.
+                </span>
+                <button className="tool" disabled={p.findingBeat} onClick={() => p.onFindBeat(...range())}>
+                  {p.findingBeat ? "Listening…" : "Find the song’s beat"}
+                </button>
+              </p>
+            )}
             <div className="sheet-score">
               <div className="sheet-chords">
                 {layout.map((b, i) => (

@@ -245,3 +245,41 @@ export const removeSegment = (g: Grid, id: string): Grid => g.filter((s) => s.id
 /** "♩ = 168" or "♪ = 210" for eighth-note beats. */
 export const tempoLabel = (s: TempoSegment) => `${s.unit === 8 ? "♪" : s.unit === 2 ? "𝅗𝅥" : "♩"} ${Math.round(s.bpm)}`;
 export const sigLabel = (s: TempoSegment) => `${s.beats}/${s.unit}`;
+
+/**
+ * A provisional grid from played notes alone, for writing a take out before
+ * any tempo is set: the steadiest beat (50–200 BPM, favouring a medium
+ * tempo) that onsets fall on, in 4/4, with the first beat at or before the
+ * first note. Empty with too few notes.
+ */
+export function guessGrid(notes: { start: number }[]): Grid {
+  const on = [...new Set(notes.map((n) => Math.round(n.start * 200) / 200))].sort((a, b) => a - b);
+  if (on.length < 4) return [];
+  const fit = (p: number) => {
+    let cx = 0;
+    let cy = 0;
+    for (const t of on) {
+      const a = (2 * Math.PI * t) / p;
+      cx += Math.cos(a);
+      cy += Math.sin(a);
+    }
+    return { r: Math.hypot(cx, cy) / on.length, angle: Math.atan2(cy, cx) };
+  };
+  let best = { score: -Infinity, period: 0.5, unit: 0.5, angle: 0 };
+  for (let bpm = 50; bpm <= 200; bpm += 0.5) {
+    const p = 60 / bpm;
+    // Onsets on the beats, or on the eighths; a medium tempo is likelier.
+    const beat = fit(p);
+    const eighth = fit(p / 2);
+    const prior = Math.exp(-0.5 * (Math.log2(bpm / 110) / 0.8) ** 2);
+    const [r, unit, angle] = beat.r >= eighth.r * 0.9 ? [beat.r, p, beat.angle] : [eighth.r * 0.9, p / 2, eighth.angle];
+    if (r * prior > best.score) best = { score: r * prior, period: p, unit, angle };
+  }
+  const p = best.period;
+  const u = best.unit;
+  const phase = ((((best.angle / (2 * Math.PI)) * u) % u) + u) % u;
+  const first = on[0] - ((((on[0] - phase) % u) + u) % u);
+  // A note just before the grid line (played early) starts there, not a step earlier.
+  const start = on[0] - first > u * 0.8 ? first + u : first;
+  return [{ id: "guess", start: Math.min(start, on[0]), bpm: Math.round((60 / p) * 100) / 100, ...DEFAULT_SIG }];
+}

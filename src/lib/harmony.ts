@@ -106,6 +106,39 @@ export function chordsFromChroma(spans: [number, number][], frames: ChromaFrame[
   return out;
 }
 
+/** Played notes with at least three pitch classes sounding together: voicings, not a single line. */
+export function hasVoicings(notes: { start: number; end: number; pitch: number }[]): boolean {
+  const sorted = [...notes].sort((a, b) => a.start - b.start);
+  let groups = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const t = sorted[i].start;
+    const together = new Set(sorted.filter((n) => n.start <= t + 0.06 && n.end > t + 0.06).map((n) => n.pitch % 12));
+    if (together.size >= 3) groups++;
+  }
+  return groups >= 2;
+}
+
+/**
+ * Name the chord in each span from the notes played there: every note that
+ * sounds in the span counts, weighted by how long it sounds, and the lowest
+ * as the bass. Quick passing tones (under a fifth of the span) are left out.
+ */
+export function chordsFromNotes(spans: [number, number][], notes: { start: number; end: number; pitch: number }[], name: (pitches: number[]) => string | null): ChordSymbol[] {
+  const out: ChordSymbol[] = [];
+  for (const [a, b] of spans) {
+    const len = b - a;
+    const sounding = notes.filter((n) => n.start < b - 0.02 && n.end > a + 0.02);
+    const kept = sounding.filter((n) => Math.min(n.end, b) - Math.max(n.start, a) >= len * 0.2);
+    const pcs = new Set(kept.map((n) => n.pitch % 12));
+    if (pcs.size < 3) continue;
+    const n = name(kept.map((x) => x.pitch));
+    if (!n || n.includes("(") && n.includes("–")) continue;
+    if (out.length && out[out.length - 1].name === n) continue;
+    out.push({ id: crypto.randomUUID(), time: a, name: n });
+  }
+  return out;
+}
+
 /** Replace the chords inside `from..to`, keeping the ones outside. */
 export function replaceChords(existing: ChordSymbol[], from: number, to: number, fresh: ChordSymbol[]): ChordSymbol[] {
   return [...existing.filter((c) => c.time < from - 1e-6 || c.time >= to - 1e-6), ...fresh].sort((a, b) => a.time - b.time);

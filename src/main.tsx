@@ -11,7 +11,7 @@ async function start() {
   if (import.meta.env.DEV && !isTauri()) {
     const mock = await import("./lib/browserMock");
     mock.installBrowserMock();
-    if (params.has("demo")) demoPath = mock.seedDemo({ takes: params.has("takes"), practice: params.has("practice"), chords: params.has("chords") });
+    if (params.has("demo")) demoPath = mock.seedDemo({ takes: params.has("takes"), practice: params.has("practice"), chords: params.has("chords"), voicings: params.has("voicings"), grid: params.has("nogrid") ? false : undefined });
     if (params.has("songs")) mock.seedSongs();
     if (params.has("chord")) mock.holdDemoChord();
   }

@@ -223,7 +223,7 @@ export function holdDemoChord() {
 }
 
 /** Seed a demo session so the preview shows markers, a loop and a tempo map. */
-export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boolean; chords?: boolean } = {}): string {
+export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boolean; chords?: boolean; voicings?: boolean } = {}): string {
   const key = `shed:session:${DEMO_PATH}`;
   if (!localStorage.getItem(key)) {
     const m = (time: number, label: string) => ({ id: crypto.randomUUID(), time, label });
@@ -237,6 +237,8 @@ export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boo
         semitones: 0,
         cents: -12,
         // Rubato intro with no grid, the head in 4/4, a 3/4 section later.
+        // Without a tempo: as if detection already ran and found nothing.
+        tempoChecked: opts.grid === false,
         grid:
           opts.grid === false
             ? []
@@ -260,6 +262,27 @@ export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boo
       { id: "t3", index: 3, notes: phrase(bar(5), -3), speed: 0.75 },
     ];
     s.selectedTake = "t2";
+    s.loop = null;
+    s.loopEnabled = false;
+    localStorage.setItem(key, JSON.stringify(s));
+  }
+  if (opts.voicings) {
+    // Comping a ii–V–I with rootless voicings under a melody, two bars a chord pair.
+    const s = JSON.parse(localStorage.getItem(key)!);
+    const beat = 60 / 112;
+    const t0 = 9.4 + 12 * 4 * beat;
+    const notes: { pitch: number; start: number; end: number; velocity: number }[] = [];
+    const chord = (at: number, len: number, ps: number[]) => ps.forEach((pitch, i) => notes.push({ pitch, start: t0 + at * beat + i * 0.008, end: t0 + (at + len) * beat - 0.05, velocity: 64 }));
+    chord(0, 4, [38, 53, 57, 60, 64]); // Dm9
+    chord(4, 2, [43, 53, 59, 64]); // G13
+    chord(6, 2, [43, 53, 56, 63]); // G7♭13♭9-ish
+    chord(8, 8, [36, 52, 55, 59, 62]); // Cmaj9
+    [77, 76, 74, 72, 71, 72, 74, 67, 76].forEach((pitch, i) => {
+      const at = [0, 1, 1.5, 2, 3, 4, 5, 6, 8][i];
+      notes.push({ pitch, start: t0 + at * beat + 0.02, end: t0 + (at + (i === 8 ? 4 : 0.45)) * beat, velocity: 90 });
+    });
+    s.takes = [{ id: "v1", index: 1, notes, speed: 0.75 }];
+    s.selectedTake = "v1";
     s.loop = null;
     s.loopEnabled = false;
     localStorage.setItem(key, JSON.stringify(s));

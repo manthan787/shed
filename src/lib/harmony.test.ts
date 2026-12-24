@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chordSpans, chordsFromChroma, guessChord, replaceChords, tidyChord, transposeChord } from "./harmony";
+import { chordSpans, chordsFromChroma, chordsFromNotes, guessChord, hasVoicings, replaceChords, tidyChord, transposeChord } from "./harmony";
+import { nameChord } from "./chords";
 import { harmonyXml } from "./notation";
 import type { Grid } from "./grid";
 
@@ -70,5 +71,29 @@ describe("transposing and exporting chords", () => {
     expect(harmonyXml("B♭m7/F")).toBe('<harmony><root><root-step>B</root-step><root-alter>-1</root-alter></root><kind text="m7">minor-seventh</kind><bass><bass-step>F</bass-step></bass></harmony>');
     expect(harmonyXml("C7♭9")).toContain('<kind text="7♭9">other</kind>');
     expect(harmonyXml("nope")).toBeNull();
+  });
+});
+
+describe("chords from played notes", () => {
+  const n = (pitch: number, start: number, end: number) => ({ pitch, start, end });
+  it("names each span's voicing and merges repeats", () => {
+    const notes = [
+      // Dm7 (rootless: F A C E over D), then G7, then G7 again, then a lone melody note
+      n(38, 0, 1.9), n(53, 0, 1.9), n(57, 0, 1.9), n(60, 0, 1.9), n(64, 0.5, 0.7),
+      n(43, 2, 3.9), n(53, 2, 3.9), n(59, 2, 3.9), n(64, 2, 3.9),
+      n(43, 4, 5.9), n(53, 4, 5.9), n(59, 4, 5.9), n(64, 4, 5.9),
+      n(72, 6, 7.9),
+    ];
+    const spans: [number, number][] = [[0, 2], [2, 4], [4, 6], [6, 8]];
+    const got = chordsFromNotes(spans, notes, nameChord).map((c) => [c.time, c.name]);
+    expect(got[0]).toEqual([0, "Dm7"]);
+    expect(got[1][0]).toBe(2);
+    expect(got[1][1]).toMatch(/^G/);
+    expect(got).toHaveLength(2);
+  });
+
+  it("tells voicings from a single line", () => {
+    expect(hasVoicings([n(60, 0, 0.4), n(62, 0.5, 0.9), n(64, 1, 1.4)])).toBe(false);
+    expect(hasVoicings([n(50, 0, 1), n(53, 0, 1), n(57, 0, 1), n(43, 1, 2), n(47, 1, 2), n(53, 1, 2)])).toBe(true);
   });
 });

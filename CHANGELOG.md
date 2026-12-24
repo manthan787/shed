@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**Lead sheet**
+- Piano voicings: a take played with both hands is written on a grand staff, split the way a pianist plays it (the left hand takes the bottom of each grip, as far as a hand reaches). Notes held under a moving melody become a second voice instead of being cut short. Choose Single or Piano from **Staff**, or leave it on Auto
+- **Chords ▾ → Name the chords I played** names your voicings, two a bar, as chord symbols; **Listen to the recording** still suggests the band's chords
+- No tempo needed: without one, bars are guessed from your playing, with a button to find the song's real beat
+- MusicXML exports keep both staves and voices
+
+**Tempo**
+- Opening a song for the first time finds its tempo in the background, so the ruler shows bars straight away. Removing it sticks; Detect and tapping work as before
+
 ## v0.3.0: practice, chords and updates
 
 - **Updates**: Shed checks for new versions and offers to update and restart; your songs, takes and licks stay as they are. Updates are signed, and Shed only installs ones signed by the project. (Install this version by hand once; it updates itself from then on.) "Check for updates" is in the shortcuts window (`?`)

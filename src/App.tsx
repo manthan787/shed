@@ -14,12 +14,14 @@ import {
   touchSong,
   saveSettings,
   type TrackMeta,
+  type Session,
 } from "./lib/session";
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
 import { appVersion, checkForUpdate, type AvailableUpdate } from "./lib/updates";
-import { chordSpans, chordsFromChroma, replaceChords, transposeChord, type ChordSymbol } from "./lib/harmony";
+import { chordsFromChroma, chordsFromNotes, replaceChords, transposeChord, type ChordSymbol } from "./lib/harmony";
+import { nameChord } from "./lib/chords";
 import { PracticePanel } from "./components/PracticePanel";
 import { assess, referenceFor, type Assessment } from "./lib/assess";
 import { passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
@@ -138,6 +140,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [view, setView] = useState<View>({ start: 0, end: 1 });
   const [ampZoom, setAmpZoom] = useState(1);
   const [grid, setGrid] = useState<Grid>([]);
+  const gridRef = useRef(grid);
+  gridRef.current = grid;
   const [selectedSegment, setSelectedSegment] = useState<string | null>(null);
   const [detect, setDetect] = useState<DetectState>({ kind: "idle" });
   const [tapInfo, setTapInfo] = useState<{ count: number; bpm: number | null } | null>(null);
@@ -211,6 +215,11 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [isolate, setIsolate] = useState(0);
   /** The lead sheet's concert key for this song, or null to detect it. */
   const [sheetKey, setSheetKey] = useState<number | null>(null);
+  const [sheetStaves, setSheetStaves] = useState<Session["sheetStaves"]>("auto");
+  const [tempoChecked, setTempoChecked] = useState(false);
+  const [findingBeat, setFindingBeat] = useState(false);
+  /** The song on screen, so slow work for an earlier song can tell it's stale. */
+  const currentPath = useRef<string | null>(null);
   const [chords, setChords] = useState<ChordSymbol[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const [trainerOn, setTrainerOn] = useState(false);
@@ -316,6 +325,23 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   }, [settings]);
 
   // ---------- Loading ----------
+  /**
+   * Find the tempo of a newly opened song in the background, so the ruler
+   * shows bars and takes can be written out without tapping first.
+   */
+  const autoTempo = useCallback(async (path: string, duration: number) => {
+    try {
+      const est = await engine.detectTempo(0, duration);
+      if (currentPath.current !== path || !est || est.beats.length < 8 || est.confidence < 0.05) return;
+      if (gridRef.current.length) return; // set by hand meanwhile
+      setGrid(retime([], est.beats[0], 60 / est.bpm, duration));
+      setDetect({ kind: "found", bpm: est.bpm, confidence: est.confidence });
+      setNotice(`Found a tempo of ${Math.round(est.bpm)} BPM. If it feels half or double, change it in Tempo with ÷2 or ×2.`);
+    } catch {
+      // No tempo is fine: tap or Detect later.
+    }
+  }, []);
+
   const loadPath = useCallback(async (path: string, newMeta?: TrackMeta) => {
     // A take in progress belongs to the song it was recorded over.
     if (recordingRef.current) {
@@ -328,6 +354,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       const t = await engine.load(path);
       if (newMeta) saveMeta(path, newMeta);
       const s = loadSession(path);
+      currentPath.current = path;
       setTrack(t);
       setMeta(newMeta ?? loadMeta(path));
       setView({ start: 0, end: t.duration });
@@ -350,6 +377,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setIsolate(s.isolate ?? 0);
       setSheetKey(s.sheetKey ?? null);
       setChords(s.chords ?? []);
+      setSheetStaves(s.sheetStaves ?? "auto");
+      const needsTempo = !(s.grid ?? []).length && !s.tempoChecked;
+      setTempoChecked(true);
       await engine.setIsolate(s.isolate ?? 0);
       setSelectedSegment(null);
       setDetect({ kind: "idle" });
@@ -359,6 +389,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       await engine.setPitch(s.semitones + s.cents / 100);
       await engine.setLoop(s.loopEnabled && s.loop ? [s.loop.start, s.loop.end] : null);
       touchSong(path, t.duration);
+      if (needsTempo) void autoTempo(path, t.duration);
     } catch (e) {
       setError(`Couldn’t open ${basename(path)}: ${e}`);
     } finally {
@@ -420,8 +451,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
   useEffect(() => {
-    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey, chords });
-  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey, chords]);
+    if (track) saveSession(track.path, { markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey, chords, sheetStaves, tempoChecked });
+  }, [track, markers, loop, loopEnabled, speed, semitones, cents, grid, takes, selectedTake, isolate, sheetKey, chords, sheetStaves, tempoChecked]);
   useEffect(() => void engine.setIsolate(isolate), [isolate]);
 
   // Metronome: one click per beat of the grid, accented on downbeats.
@@ -797,10 +828,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     }
   }, []);
   const suggestChords = useCallback(
-    async (from: number, to: number, sharps: boolean) => {
-      if (!grid.length) return;
-      const spans = chordSpans(grid, from, to, duration);
+    async (spans: [number, number][], sharps: boolean) => {
       if (!spans.length) return;
+      const [from, to] = [spans[0][0], spans[spans.length - 1][1]];
       setSuggesting(true);
       try {
         const frames = await engine.chroma(spans);
@@ -813,7 +843,39 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         setSuggesting(false);
       }
     },
-    [grid, duration],
+    [],
+  );
+  /** Name chords from what was played: the take's own voicings. */
+  const chordsFromPlaying = useCallback(
+    (spans: [number, number][], notes: TimedNote[], sharps: boolean) => {
+      if (!spans.length) return;
+      const [from, to] = [spans[0][0], spans[spans.length - 1][1]];
+      const fresh = chordsFromNotes(spans, notes, nameChord).map((c) => (sharps ? { ...c, name: transposeChord(c.name, 0, true) } : c));
+      setChords((c) => replaceChords(c, from, to, fresh));
+      setNotice(fresh.length ? `Named ${fresh.length} ${fresh.length === 1 ? "chord" : "chords"} from your playing. Click one to change it.` : "Couldn’t find chords in what you played: try two-handed voicings.");
+    },
+    [],
+  );
+  /** No tempo yet: find the beat in the recording around a take. */
+  const findBeat = useCallback(
+    async (from: number, to: number) => {
+      setFindingBeat(true);
+      try {
+        const est = await engine.detectTempo(Math.max(0, from - 10), Math.min(duration, to + 10));
+        if (!est || est.beats.length < 4) {
+          setNotice("Couldn’t find a steady beat here. Tap T along with the song to set the tempo.");
+          return;
+        }
+        setGrid((g) => retime(g, est.beats[0], 60 / est.bpm, duration));
+        setDetect({ kind: "found", bpm: est.bpm, confidence: est.confidence });
+        setNotice(`Found ${Math.round(est.bpm)} BPM. If it feels half or double, change it in Tempo with ÷2 or ×2.`);
+      } catch (e) {
+        setNotice(`Couldn’t detect the tempo: ${e}`);
+      } finally {
+        setFindingBeat(false);
+      }
+    },
+    [duration],
   );
   const sheetTitle = clip ? (clip.kind === "lick" ? clip.label : `${meta?.title ?? track?.name ?? ""} (transcription)`) : "";
 
@@ -1424,7 +1486,12 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   onExport={(xml, title) => void exportSheet(xml, title)}
                   chords={chords}
                   onChordsChange={setChords}
-                  onSuggestChords={(a, b, sharps) => void suggestChords(a, b, sharps)}
+                  onSuggestChords={(spans, sharps) => void suggestChords(spans, sharps)}
+                  onChordsFromNotes={(spans, sharps) => chordsFromPlaying(spans, clip?.notes ?? [], sharps)}
+                  staves={sheetStaves}
+                  onStaves={setSheetStaves}
+                  onFindBeat={(a, b) => void findBeat(a, b)}
+                  findingBeat={findingBeat}
                   suggesting={suggesting}
                   onResize={(sheetHeight) => setSettings((st) => ({ ...st, sheetHeight }))}
                   onClose={toggleSheet}

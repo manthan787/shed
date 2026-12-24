@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   beatsBetween,
   fitTaps,
+  guessGrid,
   makeDownbeat,
   positionAt,
   retime,
@@ -80,5 +81,22 @@ describe("beat grid", () => {
     const out = makeDownbeat(g, 3.0, 100);
     expect(positionAt(out, 3.0, 100)).toMatchObject({ beat: 1 });
     expect(out[0].start).toBeCloseTo(1, 6);
+  });
+});
+
+describe("guessGrid", () => {
+  it("finds the beat of a steady line", () => {
+    // Eighths at 96 BPM from 3.2 s, with a little human jitter.
+    const p = 60 / 96;
+    const notes = Array.from({ length: 24 }, (_, i) => ({ start: 3.2 + (i * p) / 2 + (i % 3 === 0 ? 0.008 : -0.006) }));
+    const g = guessGrid(notes);
+    expect(g).toHaveLength(1);
+    expect(g[0].bpm).toBeGreaterThan(93);
+    expect(g[0].bpm).toBeLessThan(99);
+    expect(Math.abs(g[0].start - 3.2)).toBeLessThan(0.03);
+  });
+
+  it("needs a few notes", () => {
+    expect(guessGrid([{ start: 1 }, { start: 2 }])).toEqual([]);
   });
 });

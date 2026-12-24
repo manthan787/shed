@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSheet, measureSwing, spell, toMusicXml, vexKey, type NoteValue } from "./notation";
+import { buildScore, buildSheet, measureSwing, spell, splitHands, toMusicXml, vexKey, type NoteValue } from "./notation";
 import type { Grid } from "./grid";
 
 // 4/4 at 120 BPM from 0 s: a beat is 0.5 s, a bar 2 s.
@@ -65,5 +65,60 @@ describe("notation", () => {
     expect((xml.match(/<measure /g) ?? []).length).toBe(2);
     expect(xml).toContain('<tie type="start"/>');
     expect((xml.match(/<note>/g) ?? []).length).toBe((xml.match(/<\/note>/g) ?? []).length);
+  });
+});
+
+describe("piano scores", () => {
+  const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+  // Half-note shell voicings in the left hand under a quarter-note melody.
+  const lh = [
+    [50, 53, 57],
+    [43, 47, 53],
+  ].flatMap((ps, i) => ps.map((pitch) => ({ start: i * 1, end: i * 1 + 0.95, pitch, velocity: 70 })));
+  const rh = [74, 72, 71, 69].map((pitch, i) => ({ start: i * 0.5, end: i * 0.5 + 0.45, pitch, velocity: 90 }));
+
+  it("splits two hands onto a grand staff with aligned bars", () => {
+    const score = buildScore([...lh, ...rh], g, 30, "straight8");
+    expect(score.staves.map((s) => s.clef)).toEqual(["treble", "bass"]);
+    const [r, l] = score.staves.map((s) => s.sheet);
+    expect(r.measures.length).toBe(l.measures.length);
+    expect(l.measures[0].values[0].pitches).toEqual([50, 53, 57]);
+    expect(l.measures[0].values[0].duration).toBe("h");
+  });
+
+  it("keeps a single line on one staff", () => {
+    expect(buildScore(rh, g, 30, "straight8").staves).toHaveLength(1);
+    expect(splitHands(rh)).toBeNull();
+  });
+
+  it("writes two staves to MusicXML with a backup between them", () => {
+    const xml = toMusicXml(buildScore([...lh, ...rh], g, 30, "straight8"), "Voicings", "treble");
+    expect(xml).toContain("<staves>2</staves>");
+    expect(xml).toContain('<clef number="2"><sign>F</sign>');
+    expect(xml).toContain("<backup><duration>48</duration></backup>");
+    expect(xml).toContain("<staff>2</staff>");
+  });
+});
+
+describe("held notes under a melody", () => {
+  const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+  // Right hand holds A–C–E for a whole bar while the melody moves in quarters; the left hand plays D.
+  const notes = [
+    ...[57, 60, 64].map((pitch) => ({ pitch, start: 0, end: 1.95, velocity: 60 })),
+    ...[38, 45].map((pitch) => ({ pitch, start: 0, end: 1.95, velocity: 60 })),
+    ...[77, 76, 74, 72].map((pitch, i) => ({ pitch, start: i * 0.5, end: i * 0.5 + 0.45, velocity: 90 })),
+  ];
+
+  it("writes the held chord as a second voice instead of cutting it short", () => {
+    const right = buildScore(notes, g, 30, "straight8").staves[0];
+    expect(right.sheet.measures[0].values.map((v) => v.pitches)).toEqual([[77], [76], [74], [72]]);
+    expect(right.inner?.measures[0].values[0]).toMatchObject({ pitches: [57, 60, 64], duration: "w" });
+  });
+
+  it("exports the second voice with its own number and stems", () => {
+    const xml = toMusicXml(buildScore(notes, g, 30, "straight8"), "Held", "treble");
+    expect(xml).toContain("<voice>2</voice>");
+    expect(xml).toContain("<voice>5</voice>");
+    expect(xml).toContain("<stem>down</stem>");
   });
 });

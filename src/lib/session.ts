@@ -23,6 +23,10 @@ export interface Session {
   sheetKey: number | null;
   /** Chord symbols, at concert pitch on the recording's timeline. */
   chords: ChordSymbol[];
+  /** The lead sheet's staves: one, piano, or decided from the notes. */
+  sheetStaves: "auto" | "single" | "piano";
+  /** Tempo detection ran when the song was first opened (so it isn't redone after you remove a tempo). */
+  tempoChecked: boolean;
 }
 
 /** Where a track came from, for imported audio. */
@@ -66,6 +70,8 @@ export const defaultSession = (): Session => ({
   isolate: 0,
   sheetKey: null,
   chords: [],
+  sheetStaves: "auto",
+  tempoChecked: false,
 });
 
 function read<T>(key: string, fallback: T): T {

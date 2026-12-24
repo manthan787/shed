@@ -130,12 +130,16 @@ interface Event {
   pitches: number[];
 }
 
-/** Build notation for `notes` against the grid. */
-export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: Feel): Sheet {
-  if (g.length === 0 || notes.length === 0) return { measures: [], swing: null };
+/**
+ * Build notation for `notes` against the grid. `span` fixes the bars to
+ * cover (for the second staff of a piano score, which must line up with the
+ * first even where it rests).
+ */
+export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: Feel, span?: { from: number; to: number }): Sheet {
+  if (g.length === 0 || (notes.length === 0 && !span)) return { measures: [], swing: null };
   const sorted = [...notes].sort((a, b) => a.start - b.start);
-  const from = sorted[0].start;
-  const to = Math.max(...sorted.map((n) => n.end));
+  const from = span?.from ?? sorted[0].start;
+  const to = span?.to ?? Math.max(...sorted.map((n) => n.end));
   const bars = barsBetween(g, from - 1e-3, to + 1e-3, duration);
   if (bars.length === 0) return { measures: [], swing: null };
   const S = STEPS[feel];
@@ -183,7 +187,7 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
   });
 
   const firstBar = barOf(from);
-  const lastStep = events[events.length - 1].e - 1;
+  const lastStep = Math.max(events.length ? events[events.length - 1].e - 1 : 0, span ? quantise(span.to) - 1 : 0);
   let lastBar = firstBar;
   while (lastBar + 1 < bars.length && barStep[lastBar + 1] <= lastStep) lastBar++;
 
@@ -287,6 +291,116 @@ export const vexKey = (pitch: number, fifths = 0, minor = false) => {
   return `${s.step}${s.alter > 0 ? "#".repeat(s.alter) : "b".repeat(-s.alter)}/${s.octave}`;
 };
 
+// ---------- Piano scores ----------
+
+export interface Staff {
+  clef: "treble" | "bass";
+  /** The upper voice (the melody, on a piano's right hand). */
+  sheet: Sheet;
+  /** Notes held under the melody, written as a second voice with stems down. */
+  inner?: Sheet;
+}
+
+/** One staff, or two for a piano part: the bars line up across staves. */
+export interface Score {
+  staves: Staff[];
+  swing: number | null;
+}
+
+/** Below this, a note goes to the left hand. */
+const SPLIT = 60;
+
+/** A hand reaches about a tenth. */
+const HAND_SPAN = 15;
+
+/**
+ * Assign notes to hands the way a pianist would play them: notes struck
+ * together are one grip, the left hand takes the bottom of it (as far as
+ * a hand reaches, below the G above middle C), the right hand the rest. A
+ * lone note goes by which side of middle C it's on.
+ */
+function assignHands(notes: TimedNote[]): { right: TimedNote[]; left: TimedNote[] } {
+  const sorted = [...notes].sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+  const right: TimedNote[] = [];
+  const left: TimedNote[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i + 1;
+    while (j < sorted.length && sorted[j].start - sorted[i].start < 0.05) j++;
+    const grip = sorted.slice(i, j).sort((a, b) => a.pitch - b.pitch);
+    const low = grip[0].pitch;
+    for (const n of grip) {
+      const inLeft = grip.length === 1 ? n.pitch < SPLIT : low < SPLIT && n.pitch - low <= HAND_SPAN && n.pitch < 67;
+      (inLeft ? left : right).push(n);
+    }
+    i = j;
+  }
+  return { right, left };
+}
+
+/**
+ * Split a take into right and left hand when it needs two staves: when it
+ * spreads over both clefs (voicings under a melody, a bass line under
+ * chords). A line that mostly stays on one side keeps one staff.
+ */
+export function splitHands(notes: TimedNote[]): { right: TimedNote[]; left: TimedNote[] } | null {
+  if (notes.length < 2) return null;
+  const lo = Math.min(...notes.map((n) => n.pitch));
+  const hi = Math.max(...notes.map((n) => n.pitch));
+  const hands = assignHands(notes);
+  // Each hand needs a real share of the notes, and the spread must be wide.
+  const share = Math.min(hands.left.length, hands.right.length) / notes.length;
+  if (share < 0.15 || hi - lo < 19) return null;
+  return hands;
+}
+
+/**
+ * The right hand's melody (the top of each grip) and what it holds under
+ * it. Only worth a second voice when the held notes outlast the melody's
+ * next note; otherwise they stay as plain chords.
+ */
+export function splitMelody(notes: TimedNote[]): { melody: TimedNote[]; inner: TimedNote[] } {
+  const sorted = [...notes].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+  const grips: TimedNote[][] = [];
+  for (const n of sorted) {
+    const g = grips[grips.length - 1];
+    if (g && n.start - g[0].start < 0.05) g.push(n);
+    else grips.push([n]);
+  }
+  const melody: TimedNote[] = [];
+  const inner: TimedNote[] = [];
+  grips.forEach((g, i) => {
+    const [topNote, ...rest] = g.sort((a, b) => b.pitch - a.pitch);
+    melody.push(topNote);
+    const next = grips[i + 1]?.[0].start ?? Infinity;
+    for (const n of rest) (n.end > next + 0.05 ? inner : melody).push(n);
+  });
+  return { melody, inner };
+}
+
+/** Notation for a take: one staff, or a grand staff for two hands. */
+export function buildScore(notes: TimedNote[], g: Grid, duration: number, feel: Feel, layout: "auto" | "single" | "piano" = "auto"): Score {
+  const hands = layout === "single" ? null : (splitHands(notes) ?? (layout === "piano" && notes.length ? assignHands(notes) : null));
+  if (notes.length === 0) return { staves: [{ clef: "treble", sheet: buildSheet(notes, g, duration, feel) }], swing: null };
+  const span = { from: Math.min(...notes.map((n) => n.start)), to: Math.max(...notes.map((n) => n.end)) };
+  if (!hands) {
+    const { melody, inner } = splitMelody(notes);
+    const sheet = buildSheet(melody, g, duration, feel, span);
+    const held = inner.length ? buildSheet(inner, g, duration, feel, span) : undefined;
+    return { staves: [{ clef: chooseClef(notes), sheet, inner: held }], swing: sheet.swing };
+  }
+  const { melody, inner } = splitMelody(hands.right);
+  const right = buildSheet(melody, g, duration, feel, span);
+  const held = inner.length ? buildSheet(inner, g, duration, feel, span) : undefined;
+  const left = buildSheet(hands.left, g, duration, feel, span);
+  return {
+    staves: [
+      { clef: "treble", sheet: right, inner: held },
+      { clef: "bass", sheet: left },
+    ],
+    swing: right.swing ?? left.swing,
+  };
+}
+
 /** Treble unless the line sits low. */
 export function chooseClef(notes: TimedNote[]): "treble" | "bass" {
   if (notes.length === 0) return "treble";
@@ -301,13 +415,15 @@ const DIVISIONS = 12; // per quarter: fits 16ths, 32nds (6 = 8th...) and triplet
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** A MusicXML 4.0 score (one part) for the sheet. */
+/** A MusicXML 4.0 score (one part, one or two staves). */
 export function toMusicXml(
-  sheet: Sheet,
+  score: Score | Sheet,
   title: string,
   clef: "treble" | "bass",
   opts: { fifths?: number; minor?: boolean; semitones?: number; partName?: string; chords?: { time: number; name: string }[] } = {},
 ): string {
+  const staves: Staff[] = "staves" in score ? score.staves : [{ clef, sheet: score }];
+  const two = staves.length > 1;
   const fifths = opts.fifths ?? 0;
   const transpose = xmlTranspose(opts.semitones ?? 0);
   const lines: string[] = [];
@@ -317,53 +433,74 @@ export function toMusicXml(
   out('<score-partwise version="4.0">');
   out(`  <work><work-title>${esc(title)}</work-title></work>`);
   out('  <identification><encoding><software>Shed</software></encoding></identification>');
-  out('  <part-list><score-part id="P1"><part-name>${esc(opts.partName ?? "Transcription")}</part-name></score-part></part-list>');
+  out(`  <part-list><score-part id="P1"><part-name>${esc(opts.partName ?? (two ? "Piano" : "Transcription"))}</part-name></score-part></part-list>`);
   out('  <part id="P1">');
+  const clefXml = (c: "treble" | "bass", n: number) =>
+    `<clef${two ? ` number="${n}"` : ""}>${c === "bass" ? "<sign>F</sign><line>4</line>" : "<sign>G</sign><line>2</line>"}</clef>`;
   let prevSig = "";
-  let tiedIn = false;
-  sheet.measures.forEach((m, idx) => {
+  // Every voice in order: staff 1's melody (voice 1) and held notes (2), staff 2 (voice 5, as notation apps number it).
+  const voices = staves.flatMap((st, k) => [
+    { staff: k + 1, voice: k * 4 + 1, sheet: st.sheet, hidden: false },
+    ...(st.inner ? [{ staff: k + 1, voice: k * 4 + 2, sheet: st.inner, hidden: true }] : []),
+  ]);
+  const multiVoice = voices.length > staves.length;
+  const tiedIn = voices.map(() => false);
+  staves[0].sheet.measures.forEach((m, idx) => {
     out(`    <measure number="${idx + 1}">`);
     const sig = `${m.beats}/${m.unit}`;
     if (idx === 0 || sig !== prevSig) {
       out("      <attributes>");
       if (idx === 0) out(`        <divisions>${DIVISIONS}</divisions><key><fifths>${fifths}</fifths>${opts.minor ? "<mode>minor</mode>" : ""}</key>`);
       out(`        <time><beats>${m.beats}</beats><beat-type>${m.unit}</beat-type></time>`);
-      if (idx === 0) out(clef === "bass" ? "        <clef><sign>F</sign><line>4</line></clef>" : "        <clef><sign>G</sign><line>2</line></clef>");
+      if (idx === 0 && two) out("        <staves>2</staves>");
+      if (idx === 0) staves.forEach((st, k) => out(`        ${clefXml(st.clef, k + 1)}`));
       if (idx === 0 && transpose) out(`        ${transpose}`);
       out("      </attributes>");
       prevSig = sig;
     }
-    const start = m.values[0]?.time ?? 0;
-    const end = m.values[m.values.length - 1]?.end ?? start;
-    const inBar = (opts.chords ?? []).filter((c) => c.time >= start - 1e-3 && c.time < end - 1e-3);
-    for (const v of m.values) {
-      // Chord symbols that start during this note go before it, offset into it.
-      for (const c of inBar.filter((c) => c.time >= v.time - 1e-3 && c.time < v.end - 1e-3)) {
-        const h = harmonyXml(c.name, v.end > v.time ? ((c.time - v.time) / (v.end - v.time)) * v.quarters * DIVISIONS : 0);
-        if (h) out(`      ${h}`);
+    voices.forEach((vc, k) => {
+      const bar = vc.sheet.measures[idx];
+      if (!bar) return;
+      if (k > 0) {
+        // Back to the start of the bar for the next voice.
+        const total = Math.round(bar.values.reduce((t, v) => t + v.quarters, 0) * DIVISIONS);
+        out(`      <backup><duration>${total}</duration></backup>`);
       }
-      const dur = Math.round(v.quarters * DIVISIONS);
-      const pitches = v.pitches ?? [null];
-      pitches.forEach((p, k) => {
-        out("      <note>");
-        if (k > 0) out("        <chord/>");
-        if (p === null) out("        <rest/>");
-        else {
-          const s = spell(p, fifths, opts.minor);
-          out(`        <pitch><step>${s.step.toUpperCase()}</step>${s.alter ? `<alter>${s.alter}</alter>` : ""}<octave>${s.octave}</octave></pitch>`);
+      const start = bar.values[0]?.time ?? 0;
+      const end = bar.values[bar.values.length - 1]?.end ?? start;
+      const inBar = k === 0 ? (opts.chords ?? []).filter((c) => c.time >= start - 1e-3 && c.time < end - 1e-3) : [];
+      for (const v of bar.values) {
+        // Chord symbols that start during this note go before it, offset into it.
+        for (const c of inBar.filter((c) => c.time >= v.time - 1e-3 && c.time < v.end - 1e-3)) {
+          const h = harmonyXml(c.name, v.end > v.time ? ((c.time - v.time) / (v.end - v.time)) * v.quarters * DIVISIONS : 0);
+          if (h) out(`      ${h}`);
         }
-        out(`        <duration>${dur}</duration>`);
-        if (p !== null && tiedIn) out('        <tie type="stop"/>');
-        if (p !== null && v.tieNext) out('        <tie type="start"/>');
-        out(`        <type>${XML_TYPES[v.duration]}</type>`);
-        for (let d = 0; d < v.dots; d++) out("        <dot/>");
-        if (v.triplet) out("        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>");
-        const ties = [tiedIn && p !== null ? '<tied type="stop"/>' : "", v.tieNext && p !== null ? '<tied type="start"/>' : ""].join("");
-        if (ties) out(`        <notations>${ties}</notations>`);
-        out("      </note>");
-      });
-      tiedIn = v.pitches !== null && v.tieNext;
-    }
+        const dur = Math.round(v.quarters * DIVISIONS);
+        const pitches = v.pitches ?? [null];
+        pitches.forEach((p, j) => {
+          out(p === null && vc.hidden ? '      <note print-object="no">' : "      <note>");
+          if (j > 0) out("        <chord/>");
+          if (p === null) out("        <rest/>");
+          else {
+            const s = spell(p, fifths, opts.minor);
+            out(`        <pitch><step>${s.step.toUpperCase()}</step>${s.alter ? `<alter>${s.alter}</alter>` : ""}<octave>${s.octave}</octave></pitch>`);
+          }
+          out(`        <duration>${dur}</duration>`);
+          if (p !== null && tiedIn[k]) out('        <tie type="stop"/>');
+          if (p !== null && v.tieNext) out('        <tie type="start"/>');
+          if (multiVoice) out(`        <voice>${vc.voice}</voice>`);
+          out(`        <type>${XML_TYPES[v.duration]}</type>`);
+          for (let d = 0; d < v.dots; d++) out("        <dot/>");
+          if (v.triplet) out("        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>");
+          if (staves[vc.staff - 1].inner && p !== null) out(`        <stem>${vc.hidden ? "down" : "up"}</stem>`);
+          if (two) out(`        <staff>${vc.staff}</staff>`);
+          const ties = [tiedIn[k] && p !== null ? '<tied type="stop"/>' : "", v.tieNext && p !== null ? '<tied type="start"/>' : ""].join("");
+          if (ties) out(`        <notations>${ties}</notations>`);
+          out("      </note>");
+        });
+        tiedIn[k] = v.pitches !== null && v.tieNext;
+      }
+    });
     out("    </measure>");
   });
   out("  </part>");
