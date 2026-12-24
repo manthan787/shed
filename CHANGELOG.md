@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.0: spectrogram, all 12 keys, microphone and sync
 
 **Spectrogram**
 - Switch the recording between **Wave** and **Notes** (S, or the switch in the zoom bar). Notes is a spectrogram laid out by pitch, E1 to C7, with each C marked: you can see the bass line, chord tones and melody as lines. Hover to name the pitch, select a take to see its notes outlined over it, and use the height slider for brightness
