@@ -1,3 +1,4 @@
+import type { Verdict } from "../lib/assess";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markerColor, type Marker, type Region, type View } from "../lib/types";
 import { clamp, css, formatTime } from "../lib/time";
@@ -37,7 +38,22 @@ export interface MidiClip {
   /** Region box to draw; defaults to the notes' span. */
   region?: Region;
   kind: "take" | "lick" | "live";
+  /** A reference to play against (a lick), drawn as outlines behind the notes. */
+  ghost?: TimedNote[];
+  /** Per note, how it compared with the reference. */
+  verdicts?: (Verdict | "extra")[];
+  /** Per ghost note, whether it was missed. */
+  missed?: boolean[];
 }
+
+const VERDICT_COLOR: Record<Verdict | "extra", string> = {
+  good: "#8fe0a6",
+  close: "#f2c94c",
+  off: "#ff9a3c",
+  wrong: "#ff6a5c",
+  missed: "#ff6a5c",
+  extra: "#9a9ca3",
+};
 
 /** Saved licks from this recording, drawn as boxes on the MIDI track. */
 export interface LickBox {
@@ -469,7 +485,7 @@ export function Arrangement(props: Props) {
       ctx.font = `600 10.5px ${font}`;
       ctx.fillText(clip.label, Math.max(x0, 0) + 6, mTop + mhead / 2 + 0.5);
       if (clip.notes.length) {
-        const pitches = clip.notes.map((n) => n.pitch);
+        const pitches = [...clip.notes, ...(clip.ghost ?? [])].map((n) => n.pitch);
         let lo = Math.min(...pitches);
         let hi = Math.max(...pitches);
         if (hi - lo < 9) {
@@ -486,15 +502,29 @@ export function Arrangement(props: Props) {
         // A faint line at each C for orientation.
         ctx.fillStyle = "rgba(255,255,255,0.07)";
         for (let p = lo; p <= hi; p++) if (p % 12 === 0) ctx.fillRect(x0, Math.round(yOfPitch(p) + rowH) - 0.5, x1 - x0, 1);
-        for (const n of clip.notes) {
+        // The reference: outlines, red where you missed a note.
+        clip.ghost?.forEach((n, gi) => {
           const nx0 = tToX(n.start);
           const nx1 = Math.max(nx0 + 3, tToX(n.end));
-          if (nx1 < 0 || nx0 > w) continue;
+          if (nx1 < 0 || nx0 > w) return;
+          const nh = Math.max(5, rowH - 1);
+          roundRect(ctx, nx0 + 0.5, yOfPitch(n.pitch) + 0.5, nx1 - nx0 - 1, nh - 1, Math.min(2, nh / 2));
+          ctx.strokeStyle = clip.missed?.[gi] ? "rgba(255,106,92,0.9)" : "rgba(236,237,240,0.5)";
+          ctx.setLineDash(clip.missed?.[gi] ? [] : [3, 2]);
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        });
+        clip.notes.forEach((n, ni) => {
+          const nx0 = tToX(n.start);
+          const nx1 = Math.max(nx0 + 3, tToX(n.end));
+          if (nx1 < 0 || nx0 > w) return;
           const ny = yOfPitch(n.pitch);
           const nh = Math.max(5, rowH - 1);
           ctx.globalAlpha = (dim ? 0.4 : 1) * (0.72 + 0.28 * (n.velocity / 127));
           roundRect(ctx, nx0, ny, nx1 - nx0, nh, Math.min(2, nh / 2));
-          ctx.fillStyle = c.midiNote;
+          const v = clip.verdicts?.[ni];
+          ctx.fillStyle = v ? VERDICT_COLOR[v] : c.midiNote;
           ctx.fill();
           ctx.globalAlpha = dim ? 0.4 : 1;
           if (nx1 - nx0 > 5) {
@@ -502,7 +532,7 @@ export function Arrangement(props: Props) {
             ctx.lineWidth = 1;
             ctx.stroke();
           }
-        }
+        });
         // Range labels on the clip's left edge.
         ctx.fillStyle = "rgba(236,237,240,0.55)";
         ctx.font = `500 9px ${font}`;

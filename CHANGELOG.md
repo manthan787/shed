@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Playback assessment (MIDI)**
+- "Practise this lick": cycles a saved lick and records you; every pass becomes a take scored against it
+- Notes hit, wrong, missed and extra; how far ahead or behind you are on average and how steady; your swing next to the record's
+- The take shows the lick as outlines with your notes coloured by timing; the take list shows each score
+- Latency calibration: count a consistent offset as your setup's delay
+
 - Speed trainer: start slow and step the speed up every few passes of the cycle
 - Isolate: bring forward the bass, the melody range, everything but the bass, or cancel the centre of the mix
 

@@ -1,3 +1,4 @@
+import { timingSummary, type Assessment } from "../lib/assess";
 import { passesToNextStep, trainerSpeed, type TrainerSettings } from "../lib/trainer";
 import type { Track } from "../lib/engine";
 import type { TrackMeta } from "../lib/session";
@@ -37,6 +38,10 @@ interface Props {
   onSaveTake: () => void;
   onClearTakes: () => void;
   onDeleteTake: (id: string) => void;
+  assessments: Map<string, { lick: Lick; result: Assessment }>;
+  calibrationMs: number;
+  onCalibrate: (ms: number) => void;
+  onPractiseLick: (l: Lick) => void;
   onToggleGuide: () => void;
   onExportLick: (l: Lick) => void;
   onCloseLick: () => void;
@@ -161,6 +166,9 @@ function NotesSection(p: Props) {
           <div className="lick-title">{l.title}</div>
           {l.collection && <div className="insp-hint">{l.collection}</div>}
         </div>
+        <button className="primary practise" onClick={() => p.onPractiseLick(l)} title="Cycle the lick and record yourself playing it; each pass is scored">
+          <RecordDot /> Practise this lick
+        </button>
         <div className="btn-row">
           <button className={p.guideOn ? "on" : ""} onClick={p.onToggleGuide} title="Play the lick's notes with the record">
             {p.guideOn ? "Notes on" : "Hear notes"}
@@ -188,7 +196,10 @@ function NotesSection(p: Props) {
                   <input type="radio" name="take" checked={t.id === p.selectedTake} onChange={() => p.onSelectTake(t.id)} />
                   <span>Take {t.index}</span>
                   <span className="insp-hint">
-                    {t.notes.length} notes{t.speed !== 1 ? `, ${Math.round(t.speed * 100)}%` : ""}
+                    {p.assessments.get(t.id)
+                      ? `${p.assessments.get(t.id)!.result.hits}/${p.assessments.get(t.id)!.lick.notes.length} notes`
+                      : `${t.notes.length} notes`}
+                    {t.speed !== 1 ? `, ${Math.round(t.speed * 100)}%` : ""}
                   </span>
                 </label>
                 <button className="take-delete" onClick={() => p.onDeleteTake(t.id)} title={`Delete Take ${t.index}`} aria-label={`Delete Take ${t.index}`}>
@@ -206,6 +217,7 @@ function NotesSection(p: Props) {
             </button>
           </div>
           <button className="link-btn" onClick={p.onClearTakes}>Clear takes</button>
+          {p.selectedTake && p.assessments.get(p.selectedTake) && <AssessmentCard {...p.assessments.get(p.selectedTake)!} calibrationMs={p.calibrationMs} onCalibrate={p.onCalibrate} />}
         </>
       )}
     </Row>
@@ -266,6 +278,77 @@ function SpeedTrainer(p: Props) {
               ? `Done: at ${Math.round(trainerSpeed(t, p.trainerPasses) * 100)}% after ${p.trainerPasses} passes.`
               : `Pass ${p.trainerPasses + 1}. Next step in ${next} ${next === 1 ? "pass" : "passes"}.`}
       </p>
+    </div>
+  );
+}
+
+const RecordDot = () => <span className="rec-dot" aria-hidden />;
+
+function AssessmentCard({ lick, result: a, calibrationMs, onCalibrate }: { lick: Lick; result: Assessment; calibrationMs: number; onCalibrate: (ms: number) => void }) {
+  const total = lick.notes.length;
+  const pct = (x: number | null) => (x === null ? "–" : `${Math.round(x * 100)}%`);
+  return (
+    <div className="assess">
+      <div className="assess-title">
+        Against <strong>{lick.title}</strong>
+      </div>
+      <div className="assess-score">
+        <span className="big">{a.hits}</span>
+        <span>of {total} notes</span>
+      </div>
+      <div className="assess-counts">
+        {a.wrong > 0 && <span className="wrong">{a.wrong} wrong</span>}
+        {a.missed > 0 && <span className="missed">{a.missed} missed</span>}
+        {a.extras.length > 0 && <span>{a.extras.length} extra</span>}
+        {a.wrong + a.missed + a.extras.length === 0 && <span>Every note.</span>}
+      </div>
+      <dl className="assess-facts">
+        <dt>Timing</dt>
+        <dd>
+          {timingSummary(a)}
+          {a.spreadMs !== null && <span className="insp-hint"> ±{a.spreadMs} ms</span>}
+        </dd>
+        {(a.swing !== null || a.refSwing !== null) && (
+          <>
+            <dt>Swing</dt>
+            <dd>
+              {pct(a.swing)} <span className="insp-hint">(record {pct(a.refSwing)})</span>
+            </dd>
+          </>
+        )}
+      </dl>
+      <div className="assess-legend" aria-label="Colours">
+        {(
+          [
+            ["good", "on time"],
+            ["close", "close"],
+            ["off", "off"],
+            ["wrong", "wrong"],
+            ["missed", "missed"],
+          ] as const
+        ).map(([k, label]) => (
+          <span key={k}>
+            <i className={k} /> {label}
+          </span>
+        ))}
+      </div>
+      {a.meanMs !== null && Math.abs(a.meanMs) >= 8 && (
+        <button
+          className="link-btn"
+          onClick={() => onCalibrate(calibrationMs + a.meanMs!)}
+          title="If you were playing in time but your setup adds delay, count this as latency from now on"
+        >
+          Count {Math.abs(a.meanMs)} ms as latency
+        </button>
+      )}
+      {calibrationMs !== 0 && (
+        <p className="insp-hint">
+          Allowing {Math.abs(calibrationMs)} ms of latency.{" "}
+          <button className="link-btn inline" onClick={() => onCalibrate(0)}>
+            Reset
+          </button>
+        </p>
+      )}
     </div>
   );
 }

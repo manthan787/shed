@@ -211,7 +211,7 @@ export function holdDemoChord() {
 }
 
 /** Seed a demo session so the preview shows markers, a loop and a tempo map. */
-export function seedDemo(opts: { grid?: boolean; takes?: boolean } = {}): string {
+export function seedDemo(opts: { grid?: boolean; takes?: boolean; practice?: boolean } = {}): string {
   const key = `shed:session:${DEMO_PATH}`;
   if (!localStorage.getItem(key)) {
     const m = (time: number, label: string) => ({ id: crypto.randomUUID(), time, label });
@@ -250,6 +250,18 @@ export function seedDemo(opts: { grid?: boolean; takes?: boolean } = {}): string
     s.selectedTake = "t2";
     s.loop = null;
     s.loopEnabled = false;
+    localStorage.setItem(key, JSON.stringify(s));
+  }
+  if (opts.practice) {
+    // A pass over lick-a: a touch late overall, one wrong note, one missed, one rushed.
+    const s = JSON.parse(localStorage.getItem(key)!);
+    const ref = demoLicks()[0].notes;
+    const played = ref
+      .map((x, i) => ({ ...x, start: x.start + 0.018 + ((i * 7) % 5) * 0.006, end: x.end + 0.02 }))
+      .filter((_, i) => i !== 9)
+      .map((x, i) => (i === 4 ? { ...x, pitch: x.pitch + 1 } : i === 12 ? { ...x, start: x.start - 0.085 } : x));
+    s.takes = [{ id: "p1", index: 1, notes: played, speed: 0.6 }];
+    s.selectedTake = "p1";
     localStorage.setItem(key, JSON.stringify(s));
   }
   return DEMO_PATH;

@@ -39,6 +39,8 @@ export interface Settings {
   sheetHeight: number;
   feel: "swing8" | "straight8" | "sixteenth" | "triplet";
   trainer: TrainerSettings;
+  /** Latency calibration for assessment, in ms (subtracted from offsets). */
+  calibrationMs: number;
 }
 
 export const defaultSession = (): Session => ({
@@ -75,7 +77,7 @@ export function loadMeta(path: string): TrackMeta | null {
 }
 export const saveMeta = (path: string, m: TrackMeta) => localStorage.setItem(metaKey(path), JSON.stringify(m));
 
-export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer() });
+export const loadSettings = () => read<Settings>("shed:settings", { midiMonitor: false, synthVolume: 0.8, metronome: false, clickVolume: 0.7, sheetOpen: false, sheetHeight: 260, feel: "swing8", trainer: defaultTrainer(), calibrationMs: 0 });
 export const saveSettings = (s: Settings) => localStorage.setItem("shed:settings", JSON.stringify(s));
 
 /** A song you've opened: the home screen lists these. */

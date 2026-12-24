@@ -18,6 +18,7 @@ import {
 import { clamp, formatTime } from "./lib/time";
 import { SECTION_COLORS, type Marker, type Region, type View } from "./lib/types";
 import { Home } from "./components/Home";
+import { assess, referenceFor, type Assessment } from "./lib/assess";
 import { passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
 import { Arrangement, clipRegion, type LaneHit, type MidiClip } from "./components/Arrangement";
 import { LibraryPanel } from "./components/LibraryPanel";
@@ -500,9 +501,36 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   }, [loop, loopEnabled]);
 
   // The notes shown on the MIDI track and played by "Hear notes".
-  const takeClips: MidiClip[] = takes.map((t) => ({ id: t.id, kind: "take", label: `Take ${t.index}`, notes: t.notes }));
+  // Assessment: each take against the lick it overlaps.
+  const songLicks = useMemo(() => (track ? licks.filter((l) => l.song.path === track.path) : []), [licks, track]);
+  const assessments = useMemo(() => {
+    const out = new Map<string, { lick: Lick; result: Assessment }>();
+    for (const t of takes) {
+      const lick = referenceFor(t.notes, songLicks);
+      if (lick) out.set(t.id, { lick, result: assess(lick.notes, t.notes, { speed: t.speed, calibrationMs: settings.calibrationMs, grid }) });
+    }
+    return out;
+  }, [takes, songLicks, settings.calibrationMs, grid]);
+
+  const takeClips: MidiClip[] = takes.map((t) => {
+    const a = assessments.get(t.id);
+    return {
+      id: t.id,
+      kind: "take",
+      label: a ? `Take ${t.index}: ${a.result.hits}/${a.lick.notes.length}` : `Take ${t.index}`,
+      notes: t.notes,
+      ...(a && {
+        ghost: a.lick.notes,
+        verdicts: a.result.playedVerdicts,
+        missed: a.result.results.map((r) => r.verdict === "missed"),
+        region: { start: Math.min(a.lick.region.start, ...t.notes.map((n) => n.start)), end: Math.max(a.lick.region.end, ...t.notes.map((n) => n.end)) },
+      }),
+    };
+  });
+  // While recording over a lick's cycle, show the lick to play against.
+  const liveGhost = recording && loop ? (songLicks.find((l) => Math.min(loop.end, l.region.end) - Math.max(loop.start, l.region.start) > (l.region.end - l.region.start) * 0.5) ?? null) : null;
   const clip: MidiClip | null = recording
-    ? { id: "live", kind: "live", label: "Recording", notes: transposeNotes(recorder.current!.snapshot(), -semitones) }
+    ? { id: "live", kind: "live", label: liveGhost ? `Recording over ${liveGhost.title}` : "Recording", notes: transposeNotes(recorder.current!.snapshot(), -semitones), ...(liveGhost && { ghost: liveGhost.notes, region: liveGhost.region }) }
     : lickHere
       ? { id: lickHere.id, kind: "lick", label: lickHere.title, notes: lickHere.notes, region: lickHere.region }
       : (takeClips.find((k) => k.id === take?.id) ?? null);
@@ -574,6 +602,25 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     setLicks((ls) => ls.filter((x) => x.id !== l.id));
     setSelectedLickId((s) => (s === l.id ? null : s));
   }, []);
+
+  /** Cycle a lick and record over it: every pass becomes a take scored against it. */
+  const practiseLick = useCallback(
+    (l: Lick) => {
+      if (!track || recordingRef.current) return;
+      setSelectedLickId(null);
+      setGuideOn(false);
+      setLoop(l.region);
+      setLoopEnabled(true);
+      const pad = Math.max(1, (l.region.end - l.region.start) * 0.4);
+      setView({ start: Math.max(0, l.region.start - pad), end: Math.min(duration, l.region.end + pad) });
+      recorder.current!.setLoopEnd(l.region.end);
+      void engine.setLoop([l.region.start, l.region.end]);
+      void engine.seek(l.region.start);
+      setRecording(true);
+      void engine.play();
+    },
+    [track, duration],
+  );
 
   const deleteTakes = useCallback(
     (ids: string[]) => {
@@ -1182,6 +1229,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               onSaveTake={startSaveTake}
               onClearTakes={() => deleteTakes(takes.map((t) => t.id))}
               onDeleteTake={(id) => deleteTakes([id])}
+              assessments={assessments}
+              calibrationMs={settings.calibrationMs}
+              onPractiseLick={practiseLick}
+              onCalibrate={(ms: number) => setSettings((st) => ({ ...st, calibrationMs: ms }))}
               onToggleGuide={() => setGuideOn((g) => !g)}
               onExportLick={exportLick}
               onCloseLick={() => setSelectedLickId(null)}

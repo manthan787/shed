@@ -1340,6 +1340,113 @@ button.icon-only {
   border-color: #5fbf7d;
   color: #b6f0c6;
 }
+/* ---------- Assessment ---------- */
+
+.practise {
+  width: 100%;
+  justify-content: center;
+  margin: 8px 0 6px;
+}
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+.assess {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 6px;
+  background: #1b1c1f;
+}
+.assess-title {
+  color: var(--text-dim);
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assess-title strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.assess-score {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-dim);
+}
+.assess-score .big {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.assess-counts {
+  display: flex;
+  gap: 10px;
+  margin: 2px 0 8px;
+  color: var(--text-dim);
+}
+.assess-counts .wrong,
+.assess-counts .missed {
+  color: #ff8a7e;
+}
+.assess-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+}
+.assess-facts dt {
+  color: var(--text-faint);
+}
+.assess-facts dd {
+  margin: 0;
+}
+.assess-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+.assess-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+.assess-legend i {
+  width: 10px;
+  height: 7px;
+  border-radius: 2px;
+}
+.assess-legend .good {
+  background: #8fe0a6;
+}
+.assess-legend .close {
+  background: #f2c94c;
+}
+.assess-legend .off {
+  background: #ff9a3c;
+}
+.assess-legend .wrong {
+  background: #ff6a5c;
+}
+.assess-legend .missed {
+  border: 1px solid #ff6a5c;
+}
+.link-btn.inline {
+  display: inline;
+  padding: 0;
+}
+
 .lick-card .lick-title {
   font-weight: 600;
 }
