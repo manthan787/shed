@@ -269,7 +269,9 @@ function SongRow({ row, missing, onOpen, onForget }: { row: Row; missing: boolea
 /** Google Drive sync on the home screen: connect, or who it syncs as and when. */
 function DriveLine(d: Props["drive"]) {
   const s = d.status;
-  if (!s) return null;
+  // Without a Google client (built in, or added by hand) signing in can't work,
+  // and setting one up is a developer task: don't offer it.
+  if (!s || (!s.configured && !s.connected)) return null;
   return (
     <div className={`home-folder drive-line ${s.connected ? "on" : ""}`}>
       <span>
