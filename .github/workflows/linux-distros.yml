@@ -1,0 +1,64 @@
+name: Linux distros
+
+# Installs a published release on other distributions and checks that Shed
+# starts (under a virtual display) without missing libraries or crashing.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test
+        required: true
+        default: v0.6.1
+
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["opensuse/tumbleweed", "opensuse/leap:15.6", "opensuse/leap:16.0", "fedora:latest"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - name: Tools
+        run: |
+          if command -v zypper; then
+            zypper -n install curl xvfb-run Mesa-dri findutils gawk
+          else
+            dnf -y install curl xorg-x11-server-Xvfb mesa-dri-drivers findutils gawk xauth which
+          fi
+      - name: Download the release
+        run: |
+          v=${{ inputs.tag }}; n=${v#v}
+          base=https://github.com/manthan787/shed/releases/download/$v
+          curl -fsSLo shed.rpm "$base/Shed-$n-1.x86_64.rpm"
+          curl -fsSLo shed.AppImage "$base/Shed_${n}_amd64.AppImage"
+          chmod +x shed.AppImage
+      - name: glibc
+        run: ldd --version | head -1
+      - name: Install the RPM
+        run: |
+          if command -v zypper; then
+            zypper -n --no-gpg-checks install --allow-unsigned-rpm ./shed.rpm
+          else
+            dnf -y install ./shed.rpm
+          fi
+          rpm -ql "$(rpm -qp --qf '%{NAME}' shed.rpm)" | grep bin/
+      - name: Missing libraries (RPM)
+        run: ldd /usr/bin/shed | grep "not found" || echo "none missing"
+      - name: Start the RPM build
+        run: |
+          set +e
+          timeout 20 xvfb-run -a /usr/bin/shed > rpm.log 2>&1
+          code=$?
+          cat rpm.log
+          echo "exit code $code (124 = still running after 20 s, good)"
+          [ $code -eq 124 ]
+      - name: Start the AppImage
+        if: always()
+        run: |
+          set +e
+          timeout 30 xvfb-run -a ./shed.AppImage --appimage-extract-and-run > appimage.log 2>&1
+          code=$?
+          cat appimage.log
+          echo "exit code $code (124 = still running after 30 s, good)"
+          [ $code -eq 124 ]
