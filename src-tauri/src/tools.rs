@@ -55,7 +55,7 @@ fn asset() -> Option<Asset> {
     } else if cfg!(all(windows, target_arch = "x86_64")) {
         ("yt-dlp_win.zip", "yt-dlp.exe", true)
     } else if cfg!(all(windows, target_arch = "aarch64")) {
-        ("yt-dlp_win_arm64.zip", "yt-dlp.exe", true)
+        ("yt-dlp_win_arm64.zip", "yt-dlp_arm64.exe", true)
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         ("yt-dlp_linux", "yt-dlp_linux", false)
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
