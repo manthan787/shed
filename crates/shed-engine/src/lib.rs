@@ -23,10 +23,10 @@ pub mod decode;
 pub mod engine;
 pub mod filter;
 pub mod listen;
-pub mod spectrogram;
 pub mod mic;
 pub mod peaks;
 pub mod renderer;
+pub mod spectrogram;
 pub mod synth;
 pub mod tempo;
 

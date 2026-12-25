@@ -42,12 +42,19 @@ struct Band {
 }
 
 impl Band {
-    fn new(planner: &mut RealFftPlanner<f32>, n: usize, sample_rate: u32, rows: impl Iterator<Item = usize>) -> Self {
+    fn new(
+        planner: &mut RealFftPlanner<f32>,
+        n: usize,
+        sample_rate: u32,
+        rows: impl Iterator<Item = usize>,
+    ) -> Self {
         let fft = planner.plan_fft_forward(n);
         let bin_hz = sample_rate as f32 / n as f32;
         let half = 0.5 / PER_SEMITONE as f32;
         Band {
-            window: (0..n).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / (n - 1) as f32).cos()).collect(),
+            window: (0..n)
+                .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / (n - 1) as f32).cos())
+                .collect(),
             input: fft.make_input_vec(),
             spec: fft.make_output_vec(),
             rows: rows
@@ -79,7 +86,9 @@ impl Band {
                 let f = c - i as f32;
                 mag(i) * (1.0 - f) + mag(i + 1) * f
             } else {
-                (b0.ceil() as usize..=b1.floor() as usize).map(mag).fold(0.0, f32::max)
+                (b0.ceil() as usize..=b1.floor() as usize)
+                    .map(mag)
+                    .fold(0.0, f32::max)
             };
             out[r] = v;
         }
@@ -89,7 +98,13 @@ impl Band {
 /// Spectrogram of frames `start..end` of interleaved stereo audio, `columns`
 /// wide: `ROWS * columns` bytes, row-major from the lowest row, 0 silent to
 /// 255 loudest (log scale, relative to the loudest point here).
-pub fn spectrogram(stereo: &[f32], sample_rate: u32, start: usize, end: usize, columns: usize) -> Vec<u8> {
+pub fn spectrogram(
+    stereo: &[f32],
+    sample_rate: u32,
+    start: usize,
+    end: usize,
+    columns: usize,
+) -> Vec<u8> {
     let frames = stereo.len() / 2;
     let columns = columns.clamp(1, 4096);
     let mut out = vec![0u8; ROWS * columns];
@@ -176,14 +191,20 @@ mod tests {
             let s = tone(midi, 1.0, sr);
             let spec = spectrogram(&s, sr, 0, s.len() / 2, 8);
             let r = loudest_row(&spec, 8, 4);
-            assert!((row_pitch(r) - midi).abs() < 0.5, "midi {midi}: row {r} is {}", row_pitch(r));
+            assert!(
+                (row_pitch(r) - midi).abs() < 0.5,
+                "midi {midi}: row {r} is {}",
+                row_pitch(r)
+            );
         }
     }
 
     #[test]
     fn silence_is_dark_and_rows_start_at_a0() {
         let s = vec![0.0; 44_100 * 2];
-        assert!(spectrogram(&s, 44_100, 0, 44_100, 4).iter().all(|&v| v == 0));
+        assert!(spectrogram(&s, 44_100, 0, 44_100, 4)
+            .iter()
+            .all(|&v| v == 0));
         assert!((row_pitch(1) - 21.0).abs() < 1e-4);
     }
 }

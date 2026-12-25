@@ -219,7 +219,13 @@ impl Engine {
         let sr = self.sample_rate as f64;
         let a = (start.max(0.0) * sr) as usize;
         let b = (end.max(start) * sr).ceil() as usize;
-        Some(crate::spectrogram::spectrogram(&track.samples, self.sample_rate, a, b, columns))
+        Some(crate::spectrogram::spectrogram(
+            &track.samples,
+            self.sample_rate,
+            a,
+            b,
+            columns,
+        ))
     }
 
     /// Play `notes` through the synth in time with the recording (`None` stops).

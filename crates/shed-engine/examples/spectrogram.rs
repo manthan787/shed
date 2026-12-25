@@ -11,8 +11,18 @@ fn main() {
     let columns: usize = a[3].parse().unwrap();
     let sr = audio.sample_rate as f64;
     let t = std::time::Instant::now();
-    let spec = spectrogram(&stereo, audio.sample_rate, (from * sr) as usize, (to * sr) as usize, columns);
-    eprintln!("{columns} columns over {:.1} s in {:?}", to - from, t.elapsed());
+    let spec = spectrogram(
+        &stereo,
+        audio.sample_rate,
+        (from * sr) as usize,
+        (to * sr) as usize,
+        columns,
+    );
+    eprintln!(
+        "{columns} columns over {:.1} s in {:?}",
+        to - from,
+        t.elapsed()
+    );
     // Highest pitch on top.
     let mut pgm = format!("P5\n{columns} {ROWS}\n255\n").into_bytes();
     for r in (0..ROWS).rev() {
