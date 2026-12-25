@@ -393,6 +393,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     saveSettings(settings);
     engine.setMidiMonitor(settings.midiMonitor);
     engine.setSynthVolume(settings.synthVolume);
+    engine.setKeyAnalysis(!!settings.showHeard);
   }, [settings]);
 
   // ---------- Loading ----------
@@ -1836,7 +1837,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       </div>
 
       <KeyboardPanel
-        heard={track ? heard : NO_KEYS}
+        heard={track && settings.showHeard ? heard : NO_KEYS}
+        showHeard={!!settings.showHeard}
+        onShowHeard={(on) => setSettings((s) => ({ ...s, showHeard: on }))}
         held={held}
         sustained={sustained}
         typing={typing}

@@ -19,6 +19,9 @@ export const FolderIcon = () => (
 export const LinkIcon = () => (
   <svg {...base}><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.1-2.1a3 3 0 0 0-4.2-4.2l-.7.7" /><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3.2 8.6a3 3 0 0 0 4.2 4.2l.7-.7" /></svg>
 );
+export const GearIcon = () => (
+  <svg {...base}><circle cx="8" cy="8" r="2.2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" /></svg>
+);
 export const KeysIcon = () => (
   <svg {...base}><rect x="1.5" y="3" width="13" height="10" rx="1.5" /><path d="M5.5 3v6M10.5 3v6M8 9v4M5.5 9v4M10.5 9v4" /></svg>
 );

@@ -63,6 +63,8 @@ export interface Settings {
   instrument: string;
   /** The audio track as a waveform or a spectrogram. */
   trackView?: "wave" | "spectrum";
+  /** Light keys on the on-screen keyboard from the recording (rough; off by default). */
+  showHeard?: boolean;
 }
 
 export const defaultSession = (): Session => ({

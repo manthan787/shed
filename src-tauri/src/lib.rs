@@ -177,6 +177,15 @@ fn set_midi_monitor(midi: State<'_, Midi>, on: bool) {
     midi.monitor.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether to work out which keys sound in the recording for the on-screen
+/// keyboard. Off by default: it's rough (overtones light up too).
+static KEY_ANALYSIS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn set_key_analysis(on: bool) {
+    KEY_ANALYSIS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum WaveDto {
@@ -398,7 +407,11 @@ pub fn run() {
                         PlaybackDto {
                             position: e.position(),
                             playing: e.is_playing(),
-                            keys: e.key_strengths().to_vec(),
+                            keys: if KEY_ANALYSIS.load(std::sync::atomic::Ordering::Relaxed) {
+                                e.key_strengths().to_vec()
+                            } else {
+                                Vec::new()
+                            },
                         },
                     );
                     std::thread::sleep(Duration::from_millis(33));
@@ -426,6 +439,7 @@ pub fn run() {
             set_synth_volume,
             midi_devices,
             set_midi_monitor,
+            set_key_analysis,
             import::import_status,
             import::import_setup,
             import::resolve_link,

@@ -7,6 +7,10 @@
 - Shed only asks for access to files it creates: it can't see anything else in your Drive
 - Turned on once the app ships with its Google sign-in client; until then the option stays hidden
 
+## v0.6.1: keyboard glow off by default
+
+- The orange glow on the on-screen keyboard is now **off by default**. It's a rough picture of the frequencies in the recording, not note detection (overtones light up too, and fast lines blur together), so it could mislead more than help. Turn it back on with the gear button at the right of the keyboard bar: **Light up keys from the recording**. While it's off, Shed doesn't spend any time on the analysis
+
 ## v0.6.0: import from links with nothing to install
 
 **Import from links with nothing to install**

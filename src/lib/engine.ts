@@ -172,6 +172,7 @@ export const engine = {
   setSynthVolume: (volume: number) => invoke<void>("set_synth_volume", { volume }),
   midiDevices: () => invoke<string[]>("midi_devices"),
   setMidiMonitor: (on: boolean) => invoke<void>("set_midi_monitor", { on }),
+  setKeyAnalysis: (on: boolean) => invoke<void>("set_key_analysis", { on }),
   importStatus: () => invoke<ImportStatus>("import_status"),
   /** Download Shed's own yt-dlp. Emits `tool-setup` progress events. */
   importSetup: () => invoke<ImportStatus>("import_setup"),

@@ -2783,3 +2783,26 @@ button.link.danger:hover {
 .progress.setup + .insp-hint {
   margin-top: 8px;
 }
+.kp-settings {
+  position: relative;
+}
+.tool.icon-only {
+  padding-left: 7px;
+  padding-right: 7px;
+}
+.kp-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: rgba(44, 46, 51, 0.97);
+  backdrop-filter: blur(20px);
+  border: 1px solid #4a4d55;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
