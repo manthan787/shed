@@ -98,6 +98,7 @@ function demoLicks() {
 }
 
 let micSince: number | null = null;
+let ytdlpReady = false;
 
 export function installBrowserMock() {
   mockWindows("main");
@@ -228,7 +229,16 @@ export function installBrowserMock() {
         case "midi_devices":
           return ["Digital Piano"];
         case "import_status":
-          return { ytdlpVersion: "2026.12.12", ffmpeg: true };
+          return new URLSearchParams(location.search).has("noytdlp") && !ytdlpReady
+            ? { ytdlpVersion: null, ffmpeg: false, canSetup: true }
+            : { ytdlpVersion: "2026.12.12", ffmpeg: true, canSetup: true };
+        case "import_setup":
+          return new Promise((r) =>
+            setTimeout(() => {
+              ytdlpReady = true;
+              r({ ytdlpVersion: "2026.12.12", ffmpeg: false, canSetup: true });
+            }, 4000),
+          );
         case "resolve_link":
           return {
             source: "spotify",

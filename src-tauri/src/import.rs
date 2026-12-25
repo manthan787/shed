@@ -1,7 +1,7 @@
 //! Importing audio from links.
 //!
-//! - **YouTube** links are downloaded with [yt-dlp], which the user installs
-//!   themselves (Shed doesn't bundle it).
+//! - **YouTube** links are downloaded with [yt-dlp]. Shed sets up its own
+//!   copy on first use (see `tools`), or uses one the user installed.
 //! - **Spotify** doesn't expose audio to third-party apps. For a Spotify track
 //!   link we read its public metadata (title, artists, album, duration) and
 //!   search YouTube for the same recording, ranking results by how closely
@@ -28,6 +28,8 @@ const DURATION_MATCH_SECS: f64 = 4.0;
 pub struct ImportStatus {
     ytdlp_version: Option<String>,
     ffmpeg: bool,
+    /// Shed can download yt-dlp itself on this platform.
+    can_setup: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -86,17 +88,23 @@ fn search_path() -> OsString {
 }
 
 fn find_tool(name: &str) -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
     std::env::split_paths(&search_path())
-        .map(|d| d.join(name))
+        .map(|d| d.join(&name))
         .find(|p| p.is_file())
 }
 
 fn ytdlp() -> Result<Command, String> {
-    let bin = find_tool("yt-dlp").ok_or_else(|| {
-        "yt-dlp is not installed. Install it with `brew install yt-dlp`, then try again."
-            .to_string()
-    })?;
+    // Prefer Shed's own copy: it's kept up to date.
+    let bin = crate::tools::installed()
+        .or_else(|| find_tool("yt-dlp"))
+        .ok_or("The YouTube downloader isn't set up yet. Open Import from a link to set it up.")?;
     let mut cmd = Command::new(bin);
+    crate::tools::no_console(&mut cmd);
     // So yt-dlp can find ffmpeg even when Shed is launched from Finder.
     cmd.env("PATH", search_path());
     // YouTube needs a JS runtime. yt-dlp only looks for Deno by default, so
@@ -134,9 +142,20 @@ fn last_error_line(stderr: &str) -> String {
         .to_string()
 }
 
-#[tauri::command]
-pub async fn import_status() -> ImportStatus {
-    tauri::async_runtime::spawn_blocking(|| ImportStatus {
+/// Run `f`, and if it fails because Shed's yt-dlp is out of date, update it
+/// and try once more.
+fn with_update_retry<T>(app: &AppHandle, f: impl Fn() -> Result<T, String>) -> Result<T, String> {
+    f().or_else(|e| {
+        if crate::tools::update_after_failure(app) {
+            f()
+        } else {
+            Err(e)
+        }
+    })
+}
+
+fn status() -> ImportStatus {
+    ImportStatus {
         ytdlp_version: ytdlp().ok().and_then(|mut c| {
             run({
                 c.arg("--version");
@@ -146,12 +165,35 @@ pub async fn import_status() -> ImportStatus {
             .map(|v| v.trim().to_string())
         }),
         ffmpeg: find_tool("ffmpeg").is_some(),
+        can_setup: crate::tools::supported(),
+    }
+}
+
+#[tauri::command]
+pub async fn import_status(app: AppHandle) -> ImportStatus {
+    if crate::tools::update_due() {
+        std::thread::spawn(move || {
+            let _ = crate::tools::install(&app);
+        });
+    }
+    tauri::async_runtime::spawn_blocking(status)
+        .await
+        .unwrap_or(ImportStatus {
+            ytdlp_version: None,
+            ffmpeg: false,
+            can_setup: false,
+        })
+}
+
+/// Download Shed's own yt-dlp, emitting `tool-setup` progress events.
+#[tauri::command]
+pub async fn import_setup(app: AppHandle) -> Result<ImportStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::tools::install(&app)?;
+        Ok(status())
     })
     .await
-    .unwrap_or(ImportStatus {
-        ytdlp_version: None,
-        ffmpeg: false,
-    })
+    .map_err(|e| e.to_string())?
 }
 
 // ---------- Link classification ----------
@@ -344,16 +386,22 @@ fn youtube_search(query: &str, count: usize) -> Result<Vec<Candidate>, String> {
 }
 
 #[tauri::command]
-pub async fn resolve_link(url: String) -> Result<Resolved, String> {
-    tauri::async_runtime::spawn_blocking(move || match classify(&url) {
+pub async fn resolve_link(app: AppHandle, url: String) -> Result<Resolved, String> {
+    tauri::async_runtime::spawn_blocking(move || with_update_retry(&app, || resolve(&url)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn resolve(url: &str) -> Result<Resolved, String> {
+    match classify(url) {
         Some(LinkKind::YouTube) => Ok(Resolved {
             source: "youtube",
             spotify: None,
-            candidates: vec![youtube_info(&url)?],
+            candidates: vec![youtube_info(url)?],
             best: 0,
         }),
         Some(LinkKind::Spotify) => {
-            let track = fetch_spotify(&url)?;
+            let track = fetch_spotify(url)?;
             let first_artist = track.artists.split(',').next().unwrap_or("").trim();
             let query = format!("{first_artist} {}", clean_title(&track.title));
             let candidates = youtube_search(&query, 6)?;
@@ -369,9 +417,7 @@ pub async fn resolve_link(url: String) -> Result<Resolved, String> {
             })
         }
         None => Err("Paste a YouTube link or a Spotify track link.".into()),
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    }
 }
 
 fn cached_file(dir: &Path, id: &str) -> Option<PathBuf> {
@@ -400,59 +446,7 @@ pub async fn download_audio(app: AppHandle, candidate: Candidate) -> Result<Down
             });
         }
 
-        let mut cmd = ytdlp()?;
-        cmd.args([
-            "--no-playlist",
-            "-f",
-            "bestaudio[ext=m4a]/bestaudio/best",
-            "-o",
-            &dir.join("%(id)s.%(ext)s").to_string_lossy(),
-            "--newline",
-            "--progress",
-            "--progress-template",
-            "download:SHED_PROGRESS %(progress._percent_str)s",
-            "--print",
-            "after_move:SHED_FILE %(filepath)s",
-        ]);
-        // Normalise to M4A/AAC when ffmpeg is available; WebM/Opus otherwise.
-        if find_tool("ffmpeg").is_some() {
-            cmd.args(["-x", "--audio-format", "m4a"]);
-        }
-        cmd.arg(&candidate.url);
-        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("failed to run yt-dlp: {e}"))?;
-        let mut stderr = child.stderr.take().unwrap();
-        let stderr_thread = std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = stderr.read_to_string(&mut s);
-            s
-        });
-
-        let mut path = None;
-        for line in BufReader::new(child.stdout.take().unwrap())
-            .lines()
-            .map_while(Result::ok)
-        {
-            if let Some(p) = line.strip_prefix("SHED_PROGRESS ") {
-                if let Ok(percent) = p.trim().trim_end_matches('%').trim().parse::<f64>() {
-                    let _ = app.emit("import-progress", Progress { percent });
-                }
-            } else if let Some(p) = line.strip_prefix("SHED_FILE ") {
-                path = Some(p.trim().to_string());
-            }
-        }
-        let status = child.wait().map_err(|e| e.to_string())?;
-        let stderr = stderr_thread.join().unwrap_or_default();
-        if !status.success() {
-            return Err(last_error_line(&stderr));
-        }
-        let path = path
-            .filter(|p| Path::new(p).is_file())
-            .or_else(|| cached_file(&dir, &candidate.id).map(|p| p.to_string_lossy().into_owned()))
-            .ok_or("yt-dlp finished but the audio file wasn't found")?;
+        let path = with_update_retry(&app, || fetch_audio(&app, &dir, &candidate))?;
         Ok(Downloaded {
             path,
             title: candidate.title,
@@ -460,6 +454,63 @@ pub async fn download_audio(app: AppHandle, candidate: Candidate) -> Result<Down
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn fetch_audio(app: &AppHandle, dir: &Path, candidate: &Candidate) -> Result<String, String> {
+    let mut cmd = ytdlp()?;
+    cmd.args([
+        "--no-playlist",
+        "-f",
+        "bestaudio[ext=m4a]/bestaudio/best",
+        "-o",
+        &dir.join("%(id)s.%(ext)s").to_string_lossy(),
+        "--newline",
+        "--progress",
+        "--progress-template",
+        "download:SHED_PROGRESS %(progress._percent_str)s",
+        "--print",
+        "after_move:SHED_FILE %(filepath)s",
+    ]);
+    // Normalise to M4A/AAC when ffmpeg is available; WebM/Opus otherwise.
+    if find_tool("ffmpeg").is_some() {
+        cmd.args(["-x", "--audio-format", "m4a"]);
+    }
+    cmd.arg(&candidate.url);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to run yt-dlp: {e}"))?;
+    let mut stderr = child.stderr.take().unwrap();
+    let stderr_thread = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr.read_to_string(&mut s);
+        s
+    });
+
+    let mut path = None;
+    for line in BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+    {
+        if let Some(p) = line.strip_prefix("SHED_PROGRESS ") {
+            if let Ok(percent) = p.trim().trim_end_matches('%').trim().parse::<f64>() {
+                let _ = app.emit("import-progress", Progress { percent });
+            }
+        } else if let Some(p) = line.strip_prefix("SHED_FILE ") {
+            path = Some(p.trim().to_string());
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let stderr = stderr_thread.join().unwrap_or_default();
+    if !status.success() {
+        return Err(last_error_line(&stderr));
+    }
+    let path = path
+        .filter(|p| Path::new(p).is_file())
+        .or_else(|| cached_file(dir, &candidate.id).map(|p| p.to_string_lossy().into_owned()))
+        .ok_or("yt-dlp finished but the audio file wasn't found")?;
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -541,10 +592,7 @@ mod live_tests {
     #[test]
     #[ignore]
     fn live_spotify_resolves_to_youtube() {
-        let r = tauri::async_runtime::block_on(resolve_link(
-            "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq".into(),
-        ))
-        .unwrap();
+        let r = resolve("https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq").unwrap();
         let best = &r.candidates[r.best];
         println!("{:?}\n-> {:?}", r.spotify, best);
         let target = r.spotify.unwrap().duration.unwrap();

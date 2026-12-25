@@ -27,10 +27,35 @@ export function ImportDialog({ onClose, onImported, initialUrl }: { onClose: () 
   const [choice, setChoice] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
-  const checkTools = () => engine.importStatus().then(setStatus);
+  // Setting up Shed's own downloader: null when not running.
+  const [setup, setSetup] = useState<{ percent: number } | { error: string } | null>(null);
+
+  const runSetup = async () => {
+    setSetup({ percent: 0 });
+    try {
+      setStatus(await engine.importSetup());
+      setSetup(null);
+      setTimeout(() => input.current?.focus(), 0);
+    } catch (e) {
+      setSetup({ error: String(e) });
+    }
+  };
+
+  const checkTools = () =>
+    engine.importStatus().then((s) => {
+      setStatus(s);
+      // Nothing for the user to do: fetch the downloader straight away.
+      if (!s.ytdlpVersion && s.canSetup) runSetup();
+    });
   useEffect(() => {
     checkTools();
     input.current?.focus();
+    const un = listen<{ percent: number }>("tool-setup", ({ payload }) =>
+      setSetup((s) => (s && "percent" in s ? { percent: payload.percent } : s)),
+    );
+    return () => {
+      un.then((f) => f());
+    };
   }, []);
 
   useEffect(() => {
@@ -104,12 +129,35 @@ export function ImportDialog({ onClose, onImported, initialUrl }: { onClose: () 
           </button>
         </form>
 
-        {missingTool && (
+        {missingTool && setup && "percent" in setup && (
+          <div className="progress setup">
+            <div className="bar" style={{ width: `${setup.percent}%` }} />
+            <span>
+              {setup.percent < 100
+                ? `Setting up the YouTube downloader… ${Math.round(setup.percent)}%`
+                : "Almost ready…"}
+            </span>
+          </div>
+        )}
+        {missingTool && setup && "percent" in setup && (
+          <p className="insp-hint">This happens once. After that, importing a link takes a few seconds.</p>
+        )}
+
+        {missingTool && setup && "error" in setup && (
+          <div className="notice">
+            <p>Shed couldn’t set up the YouTube downloader. Check your internet connection and try again.</p>
+            <p className="insp-hint">{setup.error}</p>
+            <button onClick={runSetup}>Try again</button>
+          </div>
+        )}
+
+        {missingTool && !status.canSetup && (
           <div className="notice">
             <p>
-              Importing uses <strong>yt-dlp</strong>, which isn’t installed. Install it in Terminal, then check again:
+              Importing uses <strong>yt-dlp</strong>, which Shed can’t set up on this computer. Install it, then check
+              again:
             </p>
-            <code>brew install yt-dlp</code>
+            <code>pip install yt-dlp</code>
             <button onClick={checkTools}>Check again</button>
           </div>
         )}
@@ -167,7 +215,7 @@ export function ImportDialog({ onClose, onImported, initialUrl }: { onClose: () 
         )}
 
         <footer className="dialog-actions">
-          <span className="fine-print">Downloads are saved on this Mac for practice. Respect artists’ rights.</span>
+          <span className="fine-print">Downloads are saved on this computer for practice. Respect artists’ rights.</span>
           <button onClick={onClose} disabled={phase.kind === "downloading"}>
             Cancel
           </button>

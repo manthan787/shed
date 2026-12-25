@@ -2780,3 +2780,6 @@ button.link.danger:hover {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
 }
+.progress.setup + .insp-hint {
+  margin-top: 8px;
+}

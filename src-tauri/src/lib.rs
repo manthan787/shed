@@ -1,7 +1,8 @@
-mod import;
 mod drive;
+mod import;
 mod library;
 mod midi;
+mod tools;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -201,9 +202,11 @@ async fn spectrogram(
     columns: usize,
 ) -> Result<tauri::ipc::Response, String> {
     let engine = state.engine()?.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || engine.spectrogram(start, end, columns).unwrap_or_default())
-        .await
-        .map_err(|e| e.to_string())?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        engine.spectrogram(start, end, columns).unwrap_or_default()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -381,6 +384,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            tools::init(app.handle());
             let engine = Engine::new().map(Arc::new).map_err(|e| e.to_string());
 
             let midi = Midi::default();
@@ -423,6 +427,7 @@ pub fn run() {
             midi_devices,
             set_midi_monitor,
             import::import_status,
+            import::import_setup,
             import::resolve_link,
             import::download_audio,
             set_guide,

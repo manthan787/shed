@@ -86,6 +86,8 @@ export interface HeardNote {
 export interface ImportStatus {
   ytdlpVersion: string | null;
   ffmpeg: boolean;
+  /** Shed can download yt-dlp itself on this computer. */
+  canSetup: boolean;
 }
 
 export interface Candidate {
@@ -171,6 +173,8 @@ export const engine = {
   midiDevices: () => invoke<string[]>("midi_devices"),
   setMidiMonitor: (on: boolean) => invoke<void>("set_midi_monitor", { on }),
   importStatus: () => invoke<ImportStatus>("import_status"),
+  /** Download Shed's own yt-dlp. Emits `tool-setup` progress events. */
+  importSetup: () => invoke<ImportStatus>("import_setup"),
   resolveLink: (url: string) => invoke<Resolved>("resolve_link", { url }),
   downloadAudio: (candidate: Candidate) =>
     invoke<{ path: string; title: string }>("download_audio", { candidate }),

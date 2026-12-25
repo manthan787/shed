@@ -92,7 +92,9 @@ fn client(app: &AppHandle) -> Option<Client> {
     let id = option_env!("SHED_GOOGLE_CLIENT_ID")?;
     (!id.is_empty()).then(|| Client {
         client_id: id.into(),
-        client_secret: option_env!("SHED_GOOGLE_CLIENT_SECRET").unwrap_or("").into(),
+        client_secret: option_env!("SHED_GOOGLE_CLIENT_SECRET")
+            .unwrap_or("")
+            .into(),
     })
 }
 
@@ -102,14 +104,20 @@ fn state_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn load_state(app: &AppHandle) -> Option<State> {
     let text = std::fs::read_to_string(state_path(app).ok()?).ok()?;
-    serde_json::from_str::<State>(&text).ok().filter(|s| !s.refresh_token.is_empty())
+    serde_json::from_str::<State>(&text)
+        .ok()
+        .filter(|s| !s.refresh_token.is_empty())
 }
 
 /// The refresh token is a credential: readable by this user only.
 fn save_state(app: &AppHandle, state: &State) -> Result<(), String> {
     let path = state_path(app)?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(state).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &tmp,
+        serde_json::to_string_pretty(state).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -119,7 +127,10 @@ fn save_state(app: &AppHandle, state: &State) -> Result<(), String> {
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 // ---------- HTTP ----------
@@ -133,7 +144,10 @@ fn agent() -> ureq::Agent {
 }
 
 /// The body of a response, or an error naming the status and Google's message.
-fn body(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>, what: &str) -> Result<String, String> {
+fn body(
+    res: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    what: &str,
+) -> Result<String, String> {
     let mut res = res.map_err(|e| format!("couldn't reach Google Drive ({what}): {e}"))?;
     let status = res.status().as_u16();
     let text = res.body_mut().read_to_string().unwrap_or_default();
@@ -169,7 +183,11 @@ fn enc(s: &str) -> String {
 }
 
 fn form(pairs: &[(&str, &str)]) -> String {
-    pairs.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&")
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 fn post_form(url: &str, pairs: &[(&str, &str)], what: &str) -> Result<Value, String> {
@@ -199,7 +217,10 @@ fn access_token(client: &Client, refresh: &str) -> Result<String, String> {
             e
         }
     })?;
-    v.get("access_token").and_then(|t| t.as_str()).map(String::from).ok_or_else(|| "no access token from Google".into())
+    v.get("access_token")
+        .and_then(|t| t.as_str())
+        .map(String::from)
+        .ok_or_else(|| "no access token from Google".into())
 }
 
 struct Drive {
@@ -208,7 +229,13 @@ struct Drive {
 
 impl Drive {
     fn get(&self, url: &str, what: &str) -> Result<String, String> {
-        body(agent().get(url).header("Authorization", &format!("Bearer {}", self.token)).call(), what)
+        body(
+            agent()
+                .get(url)
+                .header("Authorization", &format!("Bearer {}", self.token))
+                .call(),
+            what,
+        )
     }
 
     fn list(&self, q: &str) -> Result<Vec<Value>, String> {
@@ -223,7 +250,12 @@ impl Drive {
                 url.push_str(&format!("&pageToken={}", enc(&page)));
             }
             let v = json(&self.get(&url, "listing")?)?;
-            out.extend(v.get("files").and_then(|f| f.as_array()).cloned().unwrap_or_default());
+            out.extend(
+                v.get("files")
+                    .and_then(|f| f.as_array())
+                    .cloned()
+                    .unwrap_or_default(),
+            );
             match v.get("nextPageToken").and_then(|t| t.as_str()) {
                 Some(t) => page = t.into(),
                 None => return Ok(out),
@@ -239,7 +271,11 @@ impl Drive {
         if let Some(p) = parent {
             q.push_str(&format!(" and '{p}' in parents"));
         }
-        if let Some(id) = self.list(&q)?.first().and_then(|f| f.get("id")?.as_str().map(String::from)) {
+        if let Some(id) = self
+            .list(&q)?
+            .first()
+            .and_then(|f| f.get("id")?.as_str().map(String::from))
+        {
             return Ok(id);
         }
         let mut meta = serde_json::json!({ "name": name, "mimeType": FOLDER_MIME, "appProperties": { "shed": marker } });
@@ -268,17 +304,28 @@ impl Drive {
             return Err(format!("Google Drive download failed ({})", res.status()));
         }
         let mut bytes = Vec::new();
-        res.body_mut().as_reader().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        res.body_mut()
+            .as_reader()
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
         Ok(bytes)
     }
 
     /// Upload a new file into `parent`, or new content for `id`. Returns (id, md5).
-    fn upload(&self, name: &str, parent: &str, id: Option<&str>, content: &[u8]) -> Result<(String, String), String> {
+    fn upload(
+        &self,
+        name: &str,
+        parent: &str,
+        id: Option<&str>,
+        content: &[u8],
+    ) -> Result<(String, String), String> {
         let auth = format!("Bearer {}", self.token);
         let text = match id {
             Some(id) => body(
                 agent()
-                    .patch(&format!("{UPLOAD}/files/{id}?uploadType=media&fields=id,md5Checksum"))
+                    .patch(&format!(
+                        "{UPLOAD}/files/{id}?uploadType=media&fields=id,md5Checksum"
+                    ))
                     .header("Authorization", &auth)
                     .header("Content-Type", "application/json")
                     .send(content),
@@ -295,17 +342,31 @@ impl Drive {
                 b.extend_from_slice(format!("\r\n--{boundary}--").as_bytes());
                 body(
                     agent()
-                        .post(&format!("{UPLOAD}/files?uploadType=multipart&fields=id,md5Checksum"))
+                        .post(&format!(
+                            "{UPLOAD}/files?uploadType=multipart&fields=id,md5Checksum"
+                        ))
                         .header("Authorization", &auth)
-                        .header("Content-Type", &format!("multipart/related; boundary={boundary}"))
+                        .header(
+                            "Content-Type",
+                            &format!("multipart/related; boundary={boundary}"),
+                        )
                         .send(&b[..]),
                     "upload",
                 )?
             }
         };
         let v = json(&text)?;
-        let id = v.get("id").and_then(|i| i.as_str()).ok_or("no file id from Google")?;
-        Ok((id.into(), v.get("md5Checksum").and_then(|m| m.as_str()).unwrap_or("").into()))
+        let id = v
+            .get("id")
+            .and_then(|i| i.as_str())
+            .ok_or("no file id from Google")?;
+        Ok((
+            id.into(),
+            v.get("md5Checksum")
+                .and_then(|m| m.as_str())
+                .unwrap_or("")
+                .into(),
+        ))
     }
 
     /// Into the Drive's bin (recoverable for 30 days), not gone for good.
@@ -386,12 +447,18 @@ pub fn decide(local: Option<&Side>, remote: Option<&Side>, last: Option<&Synced>
 
 fn md5_hex(bytes: &[u8]) -> String {
     use md5::{Digest, Md5};
-    Md5::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Md5::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// When the content says it last changed (songs carry `updatedAt` in ms).
 fn content_changed(bytes: &[u8]) -> Option<f64> {
-    serde_json::from_slice::<Value>(bytes).ok()?.get("updatedAt")?.as_f64()
+    serde_json::from_slice::<Value>(bytes)
+        .ok()?
+        .get("updatedAt")?
+        .as_f64()
 }
 
 fn rfc3339_ms(s: &str) -> f64 {
@@ -414,7 +481,10 @@ fn rfc3339_ms(s: &str) -> f64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
     let ms = p.get(6).map_or(0.0, |f| {
-        let digits = s.split('.').nth(1).map_or(3, |t| t.trim_end_matches('Z').len().max(1)) as i32;
+        let digits = s
+            .split('.')
+            .nth(1)
+            .map_or(3, |t| t.trim_end_matches('Z').len().max(1)) as i32;
         f / 10f64.powi(digits - 3)
     });
     ((days * 86_400 + p[3] as i64 * 3600 + p[4] as i64 * 60 + p[5] as i64) as f64) * 1000.0 + ms
@@ -426,17 +496,23 @@ fn random_string(n: usize) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
     let mut bytes = vec![0u8; n];
     getrandom::fill(&mut bytes).expect("system random numbers");
-    bytes.iter().map(|b| CHARS[*b as usize % CHARS.len()] as char).collect()
+    bytes
+        .iter()
+        .map(|b| CHARS[*b as usize % CHARS.len()] as char)
+        .collect()
 }
 
 fn open_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    let r = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let r = std::process::Command::new("xdg-open").arg(url).spawn();
-    r.map(|_| ()).map_err(|e| format!("couldn't open the browser: {e}"))
+    r.map(|_| ())
+        .map_err(|e| format!("couldn't open the browser: {e}"))
 }
 
 /// The query string's value for `key` in a request line like `GET /?code=…&state=… HTTP/1.1`.
@@ -489,19 +565,27 @@ fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String, String> 
                 let line = req.lines().next().unwrap_or("");
                 // Browsers also ask for /favicon.ico: answer and keep waiting.
                 if !line.contains("state=") && !line.contains("error=") {
-                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
                     continue;
                 }
                 let ok = query_param(line, "state").as_deref() == Some(state);
                 let code = query_param(line, "code").filter(|_| ok);
-                let page = if code.is_some() { DONE_PAGE } else { FAILED_PAGE };
+                let page = if code.is_some() {
+                    DONE_PAGE
+                } else {
+                    FAILED_PAGE
+                };
                 let _ = stream.write_all(
                     format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len())
                         .as_bytes(),
                 );
                 return match (code, query_param(line, "error")) {
                     (Some(c), _) => Ok(c),
-                    (None, Some(e)) if e == "access_denied" => Err("Google Drive access wasn't allowed.".into()),
+                    (None, Some(e)) if e == "access_denied" => {
+                        Err("Google Drive access wasn't allowed.".into())
+                    }
                     (None, Some(e)) => Err(format!("Google sign-in failed: {e}")),
                     (None, None) => Err("Google sign-in came back without a code.".into()),
                 };
@@ -520,9 +604,13 @@ fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String, String> 
 fn sign_in(app: &AppHandle) -> Result<DriveStatus, String> {
     let client = client(app).ok_or("Shed doesn't have a Google client set up yet.")?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    let redirect = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
+    let redirect = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().map_err(|e| e.to_string())?.port()
+    );
     let verifier = random_string(64);
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(<sha2::Sha256 as sha2::Digest>::digest(verifier.as_bytes()));
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(<sha2::Sha256 as sha2::Digest>::digest(verifier.as_bytes()));
     let state = random_string(24);
     let url = format!(
         "{AUTH_URL}?{}",
@@ -556,16 +644,26 @@ fn sign_in(app: &AppHandle) -> Result<DriveStatus, String> {
         .get("refresh_token")
         .and_then(|t| t.as_str())
         .ok_or("Google didn't give Shed lasting access. Try Connect again.")?;
-    let access = tokens.get("access_token").and_then(|t| t.as_str()).unwrap_or("");
+    let access = tokens
+        .get("access_token")
+        .and_then(|t| t.as_str())
+        .unwrap_or("");
     let email = body(
-        agent().get("https://openidconnect.googleapis.com/v1/userinfo").header("Authorization", &format!("Bearer {access}")).call(),
+        agent()
+            .get("https://openidconnect.googleapis.com/v1/userinfo")
+            .header("Authorization", &format!("Bearer {access}"))
+            .call(),
         "account",
     )
     .ok()
     .and_then(|t| serde_json::from_str::<Value>(&t).ok())
     .and_then(|v| v.get("email")?.as_str().map(String::from))
     .unwrap_or_default();
-    let state = State { refresh_token: refresh.into(), email, ..Default::default() };
+    let state = State {
+        refresh_token: refresh.into(),
+        email,
+        ..Default::default()
+    };
     save_state(app, &state)?;
     Ok(status_of(app, Some(&state)))
 }
@@ -574,10 +672,14 @@ fn sign_in(app: &AppHandle) -> Result<DriveStatus, String> {
 
 fn local_files(dir: &Path) -> BTreeMap<String, (Vec<u8>, f64)> {
     let mut out = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
     for e in entries.flatten() {
         let p = e.path();
-        let Some(name) = p.file_name().and_then(|n| n.to_str()).map(String::from) else { continue };
+        let Some(name) = p.file_name().and_then(|n| n.to_str()).map(String::from) else {
+            continue;
+        };
         if !name.ends_with(".json") || name.starts_with('.') {
             continue;
         }
@@ -613,7 +715,9 @@ fn sync(app: &AppHandle) -> Result<SyncResult, String> {
     let _one = SYNCING.lock().map_err(|_| "sync lock poisoned")?;
     let client = client(app).ok_or("Shed doesn't have a Google client set up yet.")?;
     let mut st = load_state(app).ok_or("Not connected to Google Drive.")?;
-    let drive = Drive { token: access_token(&client, &st.refresh_token)? };
+    let drive = Drive {
+        token: access_token(&client, &st.refresh_token)?,
+    };
 
     // The Shed folder in Drive and its subfolders (made the first time).
     let root = drive.folder("Shed", None, "root")?;
@@ -638,7 +742,9 @@ fn sync(app: &AppHandle) -> Result<SyncResult, String> {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let local = local_files(&dir);
         let remote: BTreeMap<String, Value> = drive
-            .list(&format!("'{folder}' in parents and trashed=false and mimeType!='{FOLDER_MIME}'"))?
+            .list(&format!(
+                "'{folder}' in parents and trashed=false and mimeType!='{FOLDER_MIME}'"
+            ))?
             .into_iter()
             .filter_map(|f| Some((f.get("name")?.as_str()?.to_string(), f)))
             .filter(|(n, _)| n.ends_with(".json"))
@@ -646,12 +752,24 @@ fn sync(app: &AppHandle) -> Result<SyncResult, String> {
         let names: BTreeSet<&String> = local.keys().chain(remote.keys()).collect();
         for name in names {
             let key = format!("{sub}/{name}");
-            let l = local.get(name).map(|(bytes, mtime)| Side { md5: md5_hex(bytes), changed: content_changed(bytes).unwrap_or(*mtime) });
-            let r = remote.get(name).map(|f| Side {
-                md5: f.get("md5Checksum").and_then(|m| m.as_str()).unwrap_or("").into(),
-                changed: f.get("modifiedTime").and_then(|m| m.as_str()).map_or(0.0, rfc3339_ms),
+            let l = local.get(name).map(|(bytes, mtime)| Side {
+                md5: md5_hex(bytes),
+                changed: content_changed(bytes).unwrap_or(*mtime),
             });
-            let rid = remote.get(name).and_then(|f| f.get("id")?.as_str().map(String::from));
+            let r = remote.get(name).map(|f| Side {
+                md5: f
+                    .get("md5Checksum")
+                    .and_then(|m| m.as_str())
+                    .unwrap_or("")
+                    .into(),
+                changed: f
+                    .get("modifiedTime")
+                    .and_then(|m| m.as_str())
+                    .map_or(0.0, rfc3339_ms),
+            });
+            let rid = remote
+                .get(name)
+                .and_then(|f| f.get("id")?.as_str().map(String::from));
             let last = st.files.get(&key).cloned();
             let mut action = decide(l.as_ref(), r.as_ref(), last.as_ref());
             let mut fetched: Option<Vec<u8>> = None;
@@ -662,7 +780,11 @@ fn sync(app: &AppHandle) -> Result<SyncResult, String> {
                     // Compare the content's own times (songs carry updatedAt), not file times.
                     let bytes = drive.download(id)?;
                     if let Some(rc) = content_changed(&bytes) {
-                        action = if rc > l.changed { Action::Download } else { Action::Upload };
+                        action = if rc > l.changed {
+                            Action::Download
+                        } else {
+                            Action::Upload
+                        };
                     }
                     fetched = Some(bytes);
                 }
@@ -670,12 +792,24 @@ fn sync(app: &AppHandle) -> Result<SyncResult, String> {
             match action {
                 Action::Nothing => {}
                 Action::Remember => {
-                    st.files.insert(key, Synced { id: rid.unwrap_or_default(), md5: l.map(|s| s.md5).unwrap_or_default() });
+                    st.files.insert(
+                        key,
+                        Synced {
+                            id: rid.unwrap_or_default(),
+                            md5: l.map(|s| s.md5).unwrap_or_default(),
+                        },
+                    );
                 }
                 Action::Upload => {
                     let bytes = &local[name].0;
                     let (id, md5) = drive.upload(name, &folder, rid.as_deref(), bytes)?;
-                    st.files.insert(key, Synced { id, md5: if md5.is_empty() { md5_hex(bytes) } else { md5 } });
+                    st.files.insert(
+                        key,
+                        Synced {
+                            id,
+                            md5: if md5.is_empty() { md5_hex(bytes) } else { md5 },
+                        },
+                    );
                     result.uploaded += 1;
                 }
                 Action::Download => {
@@ -685,7 +819,13 @@ fn sync(app: &AppHandle) -> Result<SyncResult, String> {
                         None => drive.download(&id)?,
                     };
                     write_atomic(&dir.join(name), &bytes)?;
-                    st.files.insert(key, Synced { id, md5: md5_hex(&bytes) });
+                    st.files.insert(
+                        key,
+                        Synced {
+                            id,
+                            md5: md5_hex(&bytes),
+                        },
+                    );
                     result.downloaded += 1;
                 }
                 Action::DeleteLocal => {
@@ -703,9 +843,11 @@ fn sync(app: &AppHandle) -> Result<SyncResult, String> {
             }
         }
         // Forget files gone from both sides.
-        st.files.retain(|k, _| !k.starts_with(&format!("{sub}/")) || {
-            let n = &k[sub.len() + 1..];
-            local.contains_key(n) || remote.contains_key(n)
+        st.files.retain(|k, _| {
+            !k.starts_with(&format!("{sub}/")) || {
+                let n = &k[sub.len() + 1..];
+                local.contains_key(n) || remote.contains_key(n)
+            }
         });
     }
     st.last_sync = now_secs();
@@ -752,13 +894,21 @@ pub fn drive_status(app: AppHandle) -> DriveStatus {
 
 /// Use your own Google client (from Google Cloud Console, type "Desktop app").
 #[tauri::command]
-pub fn drive_set_client(app: AppHandle, client_id: String, client_secret: String) -> Result<DriveStatus, String> {
+pub fn drive_set_client(
+    app: AppHandle,
+    client_id: String,
+    client_secret: String,
+) -> Result<DriveStatus, String> {
     let id = client_id.trim();
     if !id.ends_with(".apps.googleusercontent.com") {
-        return Err("That doesn't look like a Google client ID (it ends in .apps.googleusercontent.com).".into());
+        return Err(
+            "That doesn't look like a Google client ID (it ends in .apps.googleusercontent.com)."
+                .into(),
+        );
     }
     let path = config_dir(&app)?.join("google.json");
-    let text = serde_json::json!({ "client_id": id, "client_secret": client_secret.trim() }).to_string();
+    let text =
+        serde_json::json!({ "client_id": id, "client_secret": client_secret.trim() }).to_string();
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -770,12 +920,16 @@ pub fn drive_set_client(app: AppHandle, client_id: String, client_secret: String
 
 #[tauri::command]
 pub async fn drive_connect(app: AppHandle) -> Result<DriveStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || sign_in(&app)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || sign_in(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn drive_sync(app: AppHandle) -> Result<SyncResult, String> {
-    tauri::async_runtime::spawn_blocking(move || sync(&app)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || sync(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Stop syncing on this computer. Files stay where they are, on both sides.
@@ -797,40 +951,79 @@ mod tests {
     use super::*;
 
     fn side(md5: &str, changed: f64) -> Side {
-        Side { md5: md5.into(), changed }
+        Side {
+            md5: md5.into(),
+            changed,
+        }
     }
     fn synced(md5: &str) -> Synced {
-        Synced { id: "x".into(), md5: md5.into() }
+        Synced {
+            id: "x".into(),
+            md5: md5.into(),
+        }
     }
 
     #[test]
     fn copies_whichever_side_changed() {
         let base = synced("a");
-        assert_eq!(decide(Some(&side("b", 2.0)), Some(&side("a", 1.0)), Some(&base)), Action::Upload);
-        assert_eq!(decide(Some(&side("a", 1.0)), Some(&side("b", 0.0)), Some(&base)), Action::Download);
-        assert_eq!(decide(Some(&side("a", 1.0)), Some(&side("a", 1.0)), Some(&base)), Action::Nothing);
+        assert_eq!(
+            decide(Some(&side("b", 2.0)), Some(&side("a", 1.0)), Some(&base)),
+            Action::Upload
+        );
+        assert_eq!(
+            decide(Some(&side("a", 1.0)), Some(&side("b", 0.0)), Some(&base)),
+            Action::Download
+        );
+        assert_eq!(
+            decide(Some(&side("a", 1.0)), Some(&side("a", 1.0)), Some(&base)),
+            Action::Nothing
+        );
     }
 
     #[test]
     fn both_changed_the_newer_wins() {
         let base = synced("a");
-        assert_eq!(decide(Some(&side("b", 5.0)), Some(&side("c", 9.0)), Some(&base)), Action::Download);
-        assert_eq!(decide(Some(&side("b", 9.0)), Some(&side("c", 5.0)), Some(&base)), Action::Upload);
+        assert_eq!(
+            decide(Some(&side("b", 5.0)), Some(&side("c", 9.0)), Some(&base)),
+            Action::Download
+        );
+        assert_eq!(
+            decide(Some(&side("b", 9.0)), Some(&side("c", 5.0)), Some(&base)),
+            Action::Upload
+        );
         // Never synced, different on each side: same rule.
-        assert_eq!(decide(Some(&side("b", 1.0)), Some(&side("c", 2.0)), None), Action::Download);
+        assert_eq!(
+            decide(Some(&side("b", 1.0)), Some(&side("c", 2.0)), None),
+            Action::Download
+        );
     }
 
     #[test]
     fn new_files_are_copied_and_deletions_follow() {
         assert_eq!(decide(Some(&side("a", 1.0)), None, None), Action::Upload);
         assert_eq!(decide(None, Some(&side("a", 1.0)), None), Action::Download);
-        assert_eq!(decide(Some(&side("a", 1.0)), None, Some(&synced("a"))), Action::DeleteLocal);
-        assert_eq!(decide(None, Some(&side("a", 1.0)), Some(&synced("a"))), Action::DeleteRemote);
+        assert_eq!(
+            decide(Some(&side("a", 1.0)), None, Some(&synced("a"))),
+            Action::DeleteLocal
+        );
+        assert_eq!(
+            decide(None, Some(&side("a", 1.0)), Some(&synced("a"))),
+            Action::DeleteRemote
+        );
         // Deleted over there, but changed here since: the change wins.
-        assert_eq!(decide(Some(&side("b", 1.0)), None, Some(&synced("a"))), Action::Upload);
-        assert_eq!(decide(None, Some(&side("b", 1.0)), Some(&synced("a"))), Action::Download);
+        assert_eq!(
+            decide(Some(&side("b", 1.0)), None, Some(&synced("a"))),
+            Action::Upload
+        );
+        assert_eq!(
+            decide(None, Some(&side("b", 1.0)), Some(&synced("a"))),
+            Action::Download
+        );
         // Same on both sides but not yet remembered.
-        assert_eq!(decide(Some(&side("a", 1.0)), Some(&side("a", 3.0)), None), Action::Remember);
+        assert_eq!(
+            decide(Some(&side("a", 1.0)), Some(&side("a", 3.0)), None),
+            Action::Remember
+        );
     }
 
     #[test]
