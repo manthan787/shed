@@ -1,0 +1,35 @@
+name: yt-dlp setup
+
+# Downloads and runs Shed's own yt-dlp on every platform Shed ships for.
+# Weekly as well, to catch yt-dlp renaming its release files.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+  push:
+    branches: [main]
+    paths: [src-tauri/src/tools.rs, .github/workflows/tools.yml]
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tools-${{ matrix.os }}
+      - name: Placeholder frontend dist (required by tauri::generate_context!)
+        run: mkdir -p dist
+        shell: bash
+      - run: cargo test -p shed --lib live_install -- --ignored --nocapture
