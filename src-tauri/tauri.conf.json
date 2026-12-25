@@ -40,6 +40,18 @@
     "createUpdaterArtifacts": true,
     "macOS": {
       "signingIdentity": "-"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libasound2"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "libasound.so.2()(64bit)"
+        ]
+      }
     }
   },
   "plugins": {

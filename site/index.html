@@ -163,6 +163,11 @@
           <code>xattr -cr /Applications/Shed.app</code> in Terminal once, then open it as usual. Later versions update
           themselves.
         </p>
+        <p class="small">
+          On Linux, openSUSE and Fedora users should pick the .rpm: on openSUSE install it with
+          <code>sudo zypper install --allow-unsigned-rpm ./Shed-*.rpm</code>. The AppImage needs FUSE 2
+          (<code>sudo zypper install libfuse2</code> on openSUSE, <code>sudo apt install libfuse2t64</code> on Ubuntu).
+        </p>
         <div class="oss">
           <h3>Built in the open</h3>
           <p>
