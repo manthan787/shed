@@ -110,6 +110,8 @@ export function SheetView(p: Props) {
   const [width, setWidth] = useState(0);
   const [ready, setReady] = useState(false);
   const drawn = useRef<{ el: SVGElement; v: NoteValue }[]>([]);
+  /** The rests drawn (top voice of each staff), so the caret can land on one and it can be picked. */
+  const restsDrawn = useRef<{ el: SVGElement; v: NoteValue }[]>([]);
   /** Where each bar landed, for placing chord symbols: time → x along its stave. */
   const [layout, setLayout] = useState<BarLayout[]>([]);
   const [chordEdit, setChordEdit] = useState<{ time: number; id?: string; x: number; y: number; value: string } | null>(null);
@@ -161,6 +163,7 @@ export function SheetView(p: Props) {
     if (!host || !ready || width === 0) return;
     host.querySelector("svg")?.remove();
     drawn.current = [];
+    restsDrawn.current = [];
     const bars: BarLayout[] = [];
     lit.current = null;
     if (sheet.measures.length === 0) {
@@ -353,6 +356,9 @@ export function SheetView(p: Props) {
               el.setAttribute("data-t", String(v.time));
               el.classList.add("sn");
               drawn.current.push({ el, v });
+            } else if (el && vi === 0) {
+              el.classList.add("sr");
+              restsDrawn.current.push({ el, v });
             }
           });
         }),
@@ -565,6 +571,23 @@ export function SheetView(p: Props) {
     }
     p.onPreview(n.pitch);
   };
+  /** Land on a rest: the caret goes to its start and the palette takes its length, so typing replaces it. */
+  const pickRest = (v: NoteValue) => {
+    setJustWrote(false);
+    setSel(null);
+    setCursor(v.time);
+    // An empty bar's whole rest keeps the length you were writing in.
+    if (v.duration === "w") return;
+    const q = v.triplet ? (v.quarters * 3) / 2 : v.quarters;
+    const base = LENGTHS.find((l) => Math.abs(l.quarters - q) < 1e-6) ?? LENGTHS.find((l) => Math.abs(l.quarters * 1.5 - q) < 1e-6);
+    if (base) {
+      setLen(base.id);
+      setDotted(Math.abs(base.quarters - q) > 1e-6);
+      setTriplet(v.triplet && !(Math.abs(base.quarters - q) > 1e-6));
+    }
+  };
+  /** The rest the caret sits on (it starts there or the caret is inside it). */
+  const restAt = (t: number | null) => (t === null ? undefined : restsDrawn.current.find(({ v }) => t >= v.time - 1e-3 && t < v.end - 1e-3)?.v);
   /** Choose a length (palette or 3–7, and dotted): it applies to the picked note too. */
   const applyLength = (id: LengthId, dot: boolean, trip = triplet) => {
     setLen(id);
@@ -640,6 +663,14 @@ export function SheetView(p: Props) {
       const n = w ? original(w) : null;
       if (n) {
         pick(n);
+        return;
+      }
+    }
+    const restHit = (e.target as Element).closest(".sr");
+    if (restHit) {
+      const r = restsDrawn.current.find((x) => x.el === restHit || x.el.contains(restHit));
+      if (r) {
+        pickRest(r.v);
         return;
       }
     }
@@ -725,19 +756,22 @@ export function SheetView(p: Props) {
         return done();
       }
       if (k === "ArrowLeft" || k === "ArrowRight") {
-        // One stop per onset (a chord is one stop, its top note selected).
+        // One stop per note onset (a chord is one stop, its top note selected) and per rest.
         const tops = [...latest.current].sort((a, b) => a.start - b.start || b.pitch - a.pitch).filter((n, i, all) => i === 0 || Math.abs(n.start - all[i - 1].start) > 1e-3);
+        type Stop = { t: number; note?: TimedNote; rest?: NoteValue };
+        const stops: Stop[] = [...tops.map((n) => ({ t: n.start, note: n })), ...restsDrawn.current.filter(({ v }) => !tops.some((n) => Math.abs(n.start - v.time) < 1e-3)).map(({ v }) => ({ t: v.time, rest: v }))]
+          .sort((a, b) => a.t - b.t)
+          .filter((x, i, all) => i === 0 || Math.abs(x.t - all[i - 1].t) > 1e-3);
         const right = k === "ArrowRight";
-        let next: TimedNote | undefined;
-        if (sel && !justWrote) {
-          const i = tops.findIndex((n) => Math.abs(n.start - sel.start) < 1e-3);
-          next = tops[i + (right ? 1 : -1)];
-        } else {
-          const at = insertAt();
-          next = right ? tops.find((n) => n.start >= at - 1e-3) : [...tops].reverse().find((n) => n.start < at - 1e-3);
-        }
-        if (next) {
-          pick(next);
+        const at = sel && !justWrote ? sel.start : insertAt();
+        // On a picked note or a rest the caret is at, step from it; from a bare caret, the stop at it counts as next.
+        const onStop = (sel && !justWrote) || !!restAt(at);
+        const from = onStop ? (restAt(at)?.time ?? at) : at;
+        const next = right ? stops.find((x) => (onStop ? x.t > from + 1e-3 : x.t >= from - 1e-3)) : [...stops].reverse().find((x) => x.t < from - 1e-3);
+        if (next?.note) {
+          pick(next.note);
+        } else if (next?.rest) {
+          pickRest(next.rest);
         } else if (right) {
           // Past the last note: the caret moves on to the empty beats.
           setSel(null);
@@ -770,9 +804,13 @@ export function SheetView(p: Props) {
   useEffect(() => {
     const w = sel && !justWrote ? written[p.notes.indexOf(sel)] : undefined;
     for (const d of drawn.current) d.el.classList.toggle("sel", !!w && !!d.v.src?.includes(w));
+    // The rest the caret is on lights up: typing replaces it.
+    const r = editing && !(sel && !justWrote) ? restAt(cursor) : undefined;
+    for (const d of restsDrawn.current) d.el.classList.toggle("sel", !!r && d.v === r);
   });
   // The caret shows where the next note goes; hidden while a note is picked (it goes after that note).
-  const caretShown = editing && cursor !== null && !(sel && !justWrote);
+  // On a rest the rest itself lights up instead.
+  const caretShown = editing && cursor !== null && !(sel && !justWrote) && !restAt(cursor);
   const lastBar = layout[layout.length - 1];
   const cursorBar = caretShown ? (layout.find((b) => cursor! >= b.start - 1e-3 && cursor! < b.end - 1e-3) ?? (lastBar && cursor! >= lastBar.end - 1e-3 ? lastBar : null)) : null;
   /** Past the last bar the caret waits at its end (the next note adds a bar). */
