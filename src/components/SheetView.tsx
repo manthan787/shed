@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, type StemmableNote } from "vexflow/bravura";
 import { engine, type TimedNote } from "../lib/engine";
-import { PauseIcon, PlayIcon } from "./Icons";
+import { DockBottomIcon, DockRightIcon, PauseIcon, PlayIcon } from "./Icons";
 import type { Grid } from "../lib/grid";
 import { buildScore, FEELS, RESOLUTIONS, toMusicXml, vexKey, type Feel, type NoteValue, type Resolution } from "../lib/notation";
 import { anchorGrid, beatsBetween, guessGrid } from "../lib/grid";
@@ -27,6 +27,10 @@ interface Props {
   playing: boolean;
   feel: Feel;
   height: number;
+  /** Below the track, or a column on the right (`width` wide). */
+  dock: "bottom" | "right";
+  width: number;
+  onDock: (d: "bottom" | "right") => void;
   onFeel: (f: Feel) => void;
   resolution: Resolution;
   onResolution: (r: Resolution) => void;
@@ -53,7 +57,8 @@ interface Props {
   /** No tempo set: find the beat in the recording around `from..to`. */
   onFindBeat: (from: number, to: number) => void;
   findingBeat: boolean;
-  onResize: (h: number) => void;
+  /** New height (docked below) or width (docked right). */
+  onResize: (size: number) => void;
   onClose: () => void;
   /** Play just the written notes on Shed's piano (recording muted); again to stop. */
   onPlay: () => void;
@@ -347,11 +352,16 @@ export function SheetView(p: Props) {
     if (el && p.playing) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [p.position, p.playing, sheet]);
 
-  // ---------- Resize from the top edge ----------
+  // ---------- Resize from the top edge (or the left edge, docked right) ----------
   const startResize = (e: React.PointerEvent) => {
     const y0 = e.clientY;
+    const x0 = e.clientX;
     const h0 = p.height;
-    const move = (ev: PointerEvent) => p.onResize(Math.max(140, Math.min(window.innerHeight * 0.7, h0 + (y0 - ev.clientY))));
+    const w0 = p.width;
+    const move = (ev: PointerEvent) =>
+      p.dock === "right"
+        ? p.onResize(Math.max(300, Math.min(window.innerWidth * 0.6, w0 + (x0 - ev.clientX))))
+        : p.onResize(Math.max(140, Math.min(window.innerHeight * 0.7, h0 + (y0 - ev.clientY))));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -377,7 +387,7 @@ export function SheetView(p: Props) {
         : null;
 
   return (
-    <section className="sheet-pane" style={{ height: p.height }} aria-label="Lead sheet">
+    <section className={`sheet-pane ${p.dock === "right" ? "dock-right" : ""}`} style={p.dock === "right" ? undefined : { height: p.height }} aria-label="Lead sheet">
       <div className="sheet-resize" onPointerDown={startResize} title="Drag to resize" />
       <header className="sheet-head">
         <button
@@ -516,6 +526,14 @@ export function SheetView(p: Props) {
           title="Export as MusicXML, to open in MuseScore, Sibelius, Dorico or Finale"
         >
           Export
+        </button>
+        <button
+          className="tool icon-only"
+          onClick={() => p.onDock(p.dock === "right" ? "bottom" : "right")}
+          title={p.dock === "right" ? "Move the lead sheet below the track" : "Move the lead sheet to a column on the right"}
+          aria-label={p.dock === "right" ? "Dock lead sheet below" : "Dock lead sheet on the right"}
+        >
+          {p.dock === "right" ? <DockBottomIcon /> : <DockRightIcon />}
         </button>
         <button className="tool" onClick={p.onClose} title="Hide the lead sheet (N)" aria-label="Hide lead sheet">
           ×

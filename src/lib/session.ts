@@ -71,6 +71,9 @@ export interface Settings {
   sheetBars?: "cycle" | "song";
   /** Lead sheet rhythm grid (finest value written), like a DAW's score quantize. */
   sheetGrid?: "auto" | "4" | "8" | "8t" | "16";
+  /** Lead sheet below the track (default) or in a column on the right, and that column's width. */
+  sheetDock?: "bottom" | "right";
+  sheetWidth?: number;
 }
 
 export const defaultSession = (): Session => ({

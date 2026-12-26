@@ -86,6 +86,12 @@ export function SettingsDialog({ settings: s, onChange, version, checking, onChe
 
         <section className="set-group">
           <h3>Lead sheet</h3>
+          <Row label="Show it">
+            <select value={s.sheetDock ?? "bottom"} onChange={(e) => onChange({ sheetDock: e.target.value as Settings["sheetDock"] })}>
+              <option value="bottom">Below the track</option>
+              <option value="right">In a column on the right</option>
+            </select>
+          </Row>
           <Row label="Write for">
             <select value={s.instrument} onChange={(e) => onChange({ instrument: e.target.value })}>
               {INSTRUMENTS.map((i) => (

@@ -49,3 +49,17 @@ export const SearchIcon = () => (
 export const PracticeIcon = () => (
   <svg {...base}><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="3" /><circle cx="8" cy="8" r=".6" fill="currentColor" /></svg>
 );
+
+/** A window with its lower or right part filled: where a pane docks. */
+export const DockBottomIcon = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+    <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    <path d="M2.2 9h11.6v2.8a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1z" fill="currentColor" />
+  </svg>
+);
+export const DockRightIcon = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+    <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    <path d="M9.5 3.2h3.3a1 1 0 0 1 1 1v7.6a1 1 0 0 1-1 1H9.5z" fill="currentColor" />
+  </svg>
+);

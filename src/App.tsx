@@ -1605,6 +1605,53 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   }, [typing, releaseNote]);
 
   // ---------- Render ----------
+  const sheetDock = settings.sheetDock ?? "bottom";
+  const sheetWidth = settings.sheetWidth ?? 460;
+  const sheetPane = settings.sheetOpen ? (
+    <Suspense fallback={<div className="sheet-pane" style={sheetDock === "bottom" ? { height: settings.sheetHeight } : undefined} />}>
+                <SheetView
+                  label={clip?.label ?? null}
+                  notes={clip?.notes ?? []}
+                  grid={grid}
+                  anchor={sheetAnchor}
+                  bars={settings.sheetBars ?? "cycle"}
+                  onBars={(sheetBars) => setSettings((st) => ({ ...st, sheetBars }))}
+                  duration={duration}
+                  position={position}
+                  playing={playing}
+                  feel={settings.feel}
+                  height={settings.sheetHeight}
+                  dock={sheetDock}
+                  width={sheetWidth}
+                  onDock={(sheetDock) => setSettings((st) => ({ ...st, sheetDock }))}
+                  onFeel={(feel) => setSettings((st) => ({ ...st, feel }))}
+                  resolution={settings.sheetGrid ?? "auto"}
+                  onResolution={(sheetGrid) => setSettings((st) => ({ ...st, sheetGrid }))}
+                  onSeek={seek}
+                  title={sheetTitle}
+                  keyFifths={sheetKey}
+                  onKey={setSheetKey}
+                  instrument={settings.instrument}
+                  onInstrument={(instrument) => setSettings((st) => ({ ...st, instrument }))}
+                  onExport={(xml, title) => void exportSheet(xml, title)}
+                  chords={chords}
+                  onChordsChange={setChords}
+                  onSuggestChords={(spans, sharps) => void suggestChords(spans, sharps)}
+                  onChordsFromNotes={(spans, sharps) => chordsFromPlaying(spans, clip?.notes ?? [], sharps)}
+                  staves={sheetStaves}
+                  onStaves={setSheetStaves}
+                  onFindBeat={(a, b) => void findBeat(a, b)}
+                  findingBeat={findingBeat}
+                  suggesting={suggesting}
+                  onResize={(size) => setSettings((st) => (sheetDock === "right" ? { ...st, sheetWidth: Math.round(size) } : { ...st, sheetHeight: size }))}
+                  onPlay={playSheet}
+                  soloPlaying={playing && notesMode === "solo"}
+                  onClose={toggleSheet}
+                />
+                </Suspense>
+  ) : null;
+  const rightCols = [sheetDock === "right" && sheetPane && track ? `${sheetWidth}px` : "", panel && track ? "300px" : ""].filter(Boolean).join(" ");
+
   return (
     <div className="app">
       <ControlBar
@@ -1674,7 +1721,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         </div>
       )}
 
-      <div className={`main ${panel && track ? "with-library" : ""}`} style={{ "--sidebar-w": `${settings.sidebarWidth}px` } as React.CSSProperties}>
+      <div className="main" style={{ "--sidebar-w": `${settings.sidebarWidth}px`, "--right-cols": rightCols } as React.CSSProperties}>
         {track ? (
           <>
             <Inspector
@@ -1818,47 +1865,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               />
               </div>
               <Overview peaks={track.peaks} duration={duration} position={position} view={view} loop={loop} onViewChange={setView} />
-              {settings.sheetOpen && (
-                <Suspense fallback={<div className="sheet-pane" style={{ height: settings.sheetHeight }} />}>
-                <SheetView
-                  label={clip?.label ?? null}
-                  notes={clip?.notes ?? []}
-                  grid={grid}
-                  anchor={sheetAnchor}
-                  bars={settings.sheetBars ?? "cycle"}
-                  onBars={(sheetBars) => setSettings((st) => ({ ...st, sheetBars }))}
-                  duration={duration}
-                  position={position}
-                  playing={playing}
-                  feel={settings.feel}
-                  height={settings.sheetHeight}
-                  onFeel={(feel) => setSettings((st) => ({ ...st, feel }))}
-                  resolution={settings.sheetGrid ?? "auto"}
-                  onResolution={(sheetGrid) => setSettings((st) => ({ ...st, sheetGrid }))}
-                  onSeek={seek}
-                  title={sheetTitle}
-                  keyFifths={sheetKey}
-                  onKey={setSheetKey}
-                  instrument={settings.instrument}
-                  onInstrument={(instrument) => setSettings((st) => ({ ...st, instrument }))}
-                  onExport={(xml, title) => void exportSheet(xml, title)}
-                  chords={chords}
-                  onChordsChange={setChords}
-                  onSuggestChords={(spans, sharps) => void suggestChords(spans, sharps)}
-                  onChordsFromNotes={(spans, sharps) => chordsFromPlaying(spans, clip?.notes ?? [], sharps)}
-                  staves={sheetStaves}
-                  onStaves={setSheetStaves}
-                  onFindBeat={(a, b) => void findBeat(a, b)}
-                  findingBeat={findingBeat}
-                  suggesting={suggesting}
-                  onResize={(sheetHeight) => setSettings((st) => ({ ...st, sheetHeight }))}
-                  onPlay={playSheet}
-                  soloPlaying={playing && notesMode === "solo"}
-                  onClose={toggleSheet}
-                />
-                </Suspense>
-              )}
+              {sheetDock === "bottom" && sheetPane}
             </div>
+            {sheetDock === "right" && sheetPane}
             {practiceOpen && (
               <PracticePanel
                 licks={songLicks}

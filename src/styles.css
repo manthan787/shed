@@ -157,7 +157,8 @@ kbd {
 
 .main {
   display: grid;
-  grid-template-columns: var(--sidebar-w, 250px) minmax(0, 1fr);
+  /* Right-hand columns: a docked lead sheet and the practice or library panel. */
+  grid-template-columns: var(--sidebar-w, 250px) minmax(0, 1fr) var(--right-cols, );
   min-height: 0;
   border-bottom: 1px solid var(--line);
 }
@@ -1248,7 +1249,7 @@ button.icon-only {
 
 @media (max-width: 980px) {
   .main {
-    grid-template-columns: min(var(--sidebar-w, 250px), 230px) minmax(0, 1fr);
+    grid-template-columns: min(var(--sidebar-w, 250px), 230px) minmax(0, 1fr) var(--right-cols, );
   }
   .kp-legend {
     display: none;
@@ -1281,9 +1282,6 @@ button.icon-only {
   }
 }
 
-.main.with-library {
-  grid-template-columns: var(--sidebar-w, 250px) minmax(0, 1fr) 300px;
-}
 
 .takes {
   list-style: none;
@@ -2027,6 +2025,27 @@ button.link.danger:hover {
   border-top: 1px solid var(--line);
   background: var(--g1);
   min-height: 0;
+}
+.sheet-pane.dock-right {
+  border-top: none;
+  border-left: 1px solid var(--line);
+}
+.sheet-pane.dock-right .sheet-resize {
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  right: auto;
+  width: 8px;
+  height: auto;
+  cursor: ew-resize;
+}
+/* A narrow pane: the header's controls wrap onto more lines. */
+.sheet-pane.dock-right .sheet-head {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.sheet-pane.dock-right .sheet-spacer {
+  display: none;
 }
 .sheet-resize {
   position: absolute;
