@@ -1150,7 +1150,7 @@ export function SheetView(p: Props) {
                 </button>
               </p>
             )}
-            <div className={`sheet-score ${editing ? "editing" : ""}`} onClick={editing ? editClick : undefined} onDoubleClick={editing ? (e) => !e.shiftKey && writeAtClick(e, false) : undefined}>
+            <div className={`sheet-score ${editing ? "editing" : ""}`} style={{ "--print-zoom": Math.min(1, PRINT_WIDTH / Math.max(1, width)) } as React.CSSProperties} onClick={editing ? editClick : undefined} onDoubleClick={editing ? (e) => !e.shiftKey && writeAtClick(e, false) : undefined}>
               {cursorBar && cursor !== null && (
                 <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} className="sheet-cursor" style={{ left: caretX, top: cursorBar.y - 10, height: cursorBar.staves[cursorBar.staves.length - 1].top - cursorBar.y + 60 }} />
               )}
@@ -1249,6 +1249,9 @@ function xAt(b: BarLayout, t: number): number {
 }
 
 /** The inverse: time for an x within a bar. */
+/** The printable width of a page (A4 or Letter, less the print margins), in CSS pixels. */
+const PRINT_WIDTH = 680;
+
 function timeAt(b: BarLayout, x: number): number {
   const pts = b.points;
   if (x <= pts[0][1]) return pts[0][0];
