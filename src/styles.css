@@ -3079,3 +3079,27 @@ button.link.danger:hover {
 .note-lengths .glyph.acc.flat {
   transform: translateY(3px);
 }
+/* Edit notes: the way into writing on the sheet, so it reads as an action. */
+.sheet-edit {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 4px 11px 4px 9px;
+  border: 1px solid rgba(76, 141, 255, 0.55);
+  background: rgba(76, 141, 255, 0.14);
+  color: #cfe0ff;
+  font-weight: 600;
+}
+.sheet-edit:hover:not(:disabled) {
+  background: rgba(76, 141, 255, 0.26);
+  border-color: var(--accent);
+  color: #fff;
+}
+.sheet-edit.on {
+  padding: 4px 14px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.sheet-edit.on:hover:not(:disabled) {
+  background: #5d99ff;
+}

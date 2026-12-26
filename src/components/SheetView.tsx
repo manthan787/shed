@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, type StemmableNote } from "vexflow/bravura";
 import { engine, type TimedNote } from "../lib/engine";
-import { DockBottomIcon, DockRightIcon, PauseIcon, PlayIcon } from "./Icons";
+import { DockBottomIcon, DockRightIcon, PauseIcon, PencilIcon, PlayIcon } from "./Icons";
 import { menuOwnsUndo } from "../lib/platform";
 import type { Grid } from "../lib/grid";
 import { buildScore, FEELS, RESOLUTIONS, spell, toMusicXml, vexKey, type Feel, type NoteValue, type Resolution } from "../lib/notation";
@@ -731,8 +731,15 @@ export function SheetView(p: Props) {
           </button>
         )}
         {p.editable && !guessed && (
-          <button className={`tool ${editing ? "on" : ""}`} onClick={() => p.onEditing(!editing)} title={editing ? "Stop editing (Esc)" : "Edit the notes on the staff"}>
-            {editing ? "Done" : "Edit"}
+          <button className={`sheet-edit ${editing ? "on" : ""}`} onClick={() => p.onEditing(!editing)} title={editing ? "Stop editing (Esc)" : "Change, add or delete notes right on the staff"}>
+            {editing ? (
+              "Done"
+            ) : (
+              <>
+                <PencilIcon />
+                Edit notes
+              </>
+            )}
           </button>
         )}
         <div className="segmented sheet-feel" role="radiogroup" aria-label="Rhythm">

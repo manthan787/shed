@@ -63,3 +63,6 @@ export const DockRightIcon = () => (
     <path d="M9.5 3.2h3.3a1 1 0 0 1 1 1v7.6a1 1 0 0 1-1 1H9.5z" fill="currentColor" />
   </svg>
 );
+export const PencilIcon = () => (
+  <svg {...base}><path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L5.5 12.6 2.5 13.5l.9-3Z" /><path d="m9.6 3.9 2.5 2.5" /></svg>
+);
