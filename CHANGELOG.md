@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Google Drive sync, built in**
+- **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
+- Shed only asks for access to files it creates: it can't see anything else in your Drive
+- Turned on once the app ships with its Google sign-in client; until then the option stays hidden
+
+## v0.6.6: Write on the lead sheet, a Licks page, and proper printing
+
 **Licks page**
 - **Licks** (⌘B) now opens a page with every saved lick from every recording, drawn as sheet music with its song's tempo, key and chords.
 - Play a lick to loop its slice of the recording (Shed loads the recording if needed); the sounding note lights up. 50/75/100% speed on the page.
@@ -24,11 +31,6 @@
 - **Play** in the lead sheet header plays just the written notes on Shed's piano, with the recording muted, at the current speed and key
 - **Solo notes** next to **Hear notes** does the same from the sidebar; the track shows the recording dimmed while it's muted
 - The lead sheet can sit in a **column on the right** instead of below the track: use the dock button in its header, or Settings
-
-**Google Drive sync, built in**
-- **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
-- Shed only asks for access to files it creates: it can't see anything else in your Drive
-- Turned on once the app ships with its Google sign-in client; until then the option stays hidden
 
 ## v0.6.5: Mac menus, Settings and a grid on the track
 
