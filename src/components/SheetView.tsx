@@ -509,6 +509,32 @@ export function SheetView(p: Props) {
     const end = advance(grid, at, quarters, tSwing);
     commit(clear(latest.current, at, end), null, end);
   };
+  /** Pick a note: it's selected, the caret goes after it, and the palette shows its length. */
+  const pick = (n: TimedNote) => {
+    setJustWrote(false);
+    setSel(n);
+    const q = noteQuarters(n);
+    setCursor(advance(grid, n.start, q, swingRatio));
+    const base = LENGTHS.find((l) => Math.abs(l.quarters - q) < 1e-6) ?? LENGTHS.find((l) => Math.abs(l.quarters * 1.5 - q) < 1e-6);
+    if (base) {
+      setLen(base.id);
+      setDotted(Math.abs(base.quarters - q) > 1e-6);
+      setTriplet(false);
+    }
+    p.onPreview(n.pitch);
+  };
+  /** Choose a length (palette or 3–7, and dotted): it applies to the picked note too. */
+  const applyLength = (id: LengthId, dot: boolean) => {
+    setLen(id);
+    setDotted(dot);
+    if (dot) setTriplet(false);
+    if (!sel || justWrote) return;
+    const okTrip = id === "8" || id === "q" || id === "h";
+    const q = LENGTHS.find((l) => l.id === id)!.quarters * (dot ? 1.5 : 1) * (triplet && okTrip && !dot ? 2 / 3 : 1);
+    const end = advance(grid, sel.start, q, triplet && okTrip && !dot ? null : swingRatio);
+    const { notes, note } = setLength(latest.current, sel, end);
+    commit(notes, note, end);
+  };
   const toggleTriplet = () => {
     if (!tripletOk) setLen("8");
     setTriplet((t) => !(t && tripletOk));
@@ -556,10 +582,7 @@ export function SheetView(p: Props) {
       const w = d?.v.src?.[0];
       const n = w ? original(w) : null;
       if (n) {
-        setJustWrote(false);
-        setSel(n);
-        setCursor(advance(grid, n.start, noteQuarters(n), swingRatio));
-        p.onPreview(n.pitch);
+        pick(n);
         return;
       }
     }
@@ -613,16 +636,11 @@ export function SheetView(p: Props) {
       }
       const lengthKey = LENGTHS.find((l) => l.key === k);
       if (lengthKey) {
-        setLen(lengthKey.id);
-        if (sel && !justWrote) {
-          const end = advance(grid, sel.start, lengthOf(lengthKey.quarters), tSwing);
-          const { notes, note } = setLength(latest.current, sel, end);
-          commit(notes, note, end);
-        }
+        applyLength(lengthKey.id, dotted);
         return done();
       }
       if (k === ".") {
-        setDotted((d) => !d);
+        applyLength(len, !dotted);
         return done();
       }
       if (k === "0") {
@@ -660,10 +678,7 @@ export function SheetView(p: Props) {
           next = right ? tops.find((n) => n.start >= at - 1e-3) : [...tops].reverse().find((n) => n.start < at - 1e-3);
         }
         if (next) {
-          setJustWrote(false);
-          setSel(next);
-          setCursor(advance(grid, next.start, noteQuarters(next), swingRatio));
-          p.onPreview(next.pitch);
+          pick(next);
         } else if (right) {
           // Past the last note: the caret moves on to the empty beats.
           setSel(null);
@@ -915,7 +930,7 @@ export function SheetView(p: Props) {
         <div className="sheet-tools" role="toolbar" aria-label="Note entry">
           <div className="note-lengths" role="radiogroup" aria-label="Note length">
             {LENGTHS.map((l) => (
-              <button key={l.id} role="radio" aria-checked={len === l.id} className={len === l.id ? "on" : ""} onClick={() => setLen(l.id)} title={`${l.label} (${l.key})`}>
+              <button key={l.id} role="radio" aria-checked={len === l.id} className={len === l.id ? "on" : ""} onClick={() => applyLength(l.id, dotted)} title={`${l.label} (${l.key})`}>
                 <span className={`glyph ${l.id === "w" ? "" : "stem"}`}>{GLYPHS[l.id]}</span>
               </button>
             ))}
@@ -923,10 +938,7 @@ export function SheetView(p: Props) {
               role="checkbox"
               aria-checked={dotted}
               className={dotted ? "on" : ""}
-              onClick={() => {
-                setDotted((d) => !d);
-                setTriplet(false);
-              }}
+              onClick={() => applyLength(len, !dotted)}
               title="Dotted (.)"
             >
               <span className="glyph">{"\uE1E7"}</span>
