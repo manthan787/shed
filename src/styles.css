@@ -2989,12 +2989,27 @@ button.link.danger:hover {
 }
 .sheet-cursor {
   position: absolute;
-  width: 12px;
-  border-radius: 4px;
-  background: rgba(76, 141, 255, 0.18);
-  border-left: 2px solid var(--accent);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(76, 141, 255, 0.18);
   pointer-events: none;
   z-index: 1;
+}
+.sheet-cursor::before,
+.sheet-cursor::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  border: 5px solid transparent;
+}
+.sheet-cursor::before {
+  top: -5px;
+  border-top-color: var(--accent);
+}
+.sheet-cursor::after {
+  bottom: -5px;
+  border-bottom-color: var(--accent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .sheet-cursor {
@@ -3004,6 +3019,9 @@ button.link.danger:hover {
 .sheet-score .sn.sel [fill]:not([fill="none"]),
 .sheet-score .sn.sel text {
   fill: #ffb547;
+}
+.sheet-score .sn.sel {
+  filter: drop-shadow(0 0 3px rgba(255, 181, 71, 0.55));
 }
 .sheet-score .sn.sel [stroke]:not([stroke="none"]) {
   stroke: #ffb547;
@@ -3029,4 +3047,18 @@ button.link.danger:hover {
 }
 .sheet-tools .insp-hint {
   min-width: 200px;
+}
+/* The sheet stays inside its column: the header and tools wrap instead of widening it. */
+.sheet-pane {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sheet-head,
+.sheet-tools {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-width: 0;
+}
+.sheet-tools .insp-hint {
+  flex: 1 1 220px;
 }

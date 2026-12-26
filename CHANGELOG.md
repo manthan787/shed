@@ -9,6 +9,7 @@
 - **Undo and Redo** buttons (and ⌘Z / ⇧⌘Z, now also from the Edit menu on the Mac), and **+ Bar / − Bar** to add a bar or drop an empty last one
 - **Write notes** in the sidebar's Takes section, **New sheet** in the lead sheet header, or **New blank sheet** on an empty lead sheet starts an empty sheet over the cycle (or four bars from the playhead), so you can write a line without recording it first
 - Beams don't tilt steeply over wide leaps, and the note palette no longer overlaps the lead sheet header
+- Editing: half and whole notes keep their value, a sheet written from scratch stays in C (pick a key to change it), bars get room by how busy they are, a thin caret shows where the next note goes, ←→ step through notes (a chord is one stop), and clicks away from the staff no longer write notes, so chords can be added above it
 - **Play** in the lead sheet header plays just the written notes on Shed's piano, with the recording muted, at the current speed and key
 - **Solo notes** next to **Hear notes** does the same from the sidebar; the track shows the recording dimmed while it's muted
 - The lead sheet can sit in a **column on the right** instead of below the track: use the dock button in its header, or Settings

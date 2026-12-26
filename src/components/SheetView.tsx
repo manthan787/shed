@@ -82,6 +82,8 @@ interface Props {
   onNewSheet: (() => void) | null;
   /** Change the bars shown (adding or dropping one while editing). */
   onSpan: (span: { from: number; to: number }) => void;
+  /** Written from scratch (no detected key: C unless one is chosen). */
+  writtenSheet?: boolean;
   /** Where the app sends notes played while editing (set by the sheet). */
   stepInput?: React.MutableRefObject<((pitch: number) => void) | null>;
 }
@@ -134,7 +136,11 @@ export function SheetView(p: Props) {
   const inst = instrument(p.instrument);
   const voicings = useMemo(() => hasVoicings(p.notes), [p.notes]);
   const [chordMenu, setChordMenu] = useState(false);
-  const autoKey = useMemo(() => detectKey(p.notes), [p.notes]);
+  // A sheet being written keeps its key (detection from a few notes jumps around); one written from scratch starts in C.
+  const detected = useMemo(() => (p.writtenSheet ? null : detectKey(p.notes)), [p.notes, p.writtenSheet]);
+  const keyHeld = useRef<typeof detected>(null);
+  if (!p.editing) keyHeld.current = detected;
+  const autoKey = p.editing ? keyHeld.current : detected;
   const concertKey = p.keyFifths ?? autoKey?.fifths ?? 0;
   // The signature doesn't say major or minor: trust detection when it agrees.
   const minor = autoKey?.fifths === concertKey ? autoKey.minor : false;
@@ -173,7 +179,19 @@ export function SheetView(p: Props) {
     ctx.setFillStyle(ink);
     ctx.setStrokeStyle(ink);
 
-    const staveW = (width - MARGIN * 2) / perLine;
+    // Bars share a line by how busy they are (the first also holds the clef and key).
+    const busy = sheet.measures.map((_, i) => 3 + Math.max(...score.staves.map((st) => st.sheet.measures[i]?.values.length ?? 0)));
+    const lead = 34 + Math.abs(fifths) * 10;
+    const geometry = sheet.measures.map((_, i) => {
+      const line0 = Math.floor(i / perLine) * perLine;
+      const row = busy.slice(line0, line0 + perLine);
+      while (row.length < perLine) row.push(4);
+      const free = width - MARGIN * 2 - lead;
+      const total = row.reduce((a, b) => a + b, 0);
+      const col = i - line0;
+      const x = MARGIN + (col > 0 ? lead : 0) + (free * row.slice(0, col).reduce((a, b) => a + b, 0)) / total;
+      return { x, w: (free * row[col]) / total + (col === 0 ? lead : 0) };
+    });
     const ties: { first: StaveNote | null; last: StaveNote | null; n: number }[] = [];
     /** A tie waiting for its next note, by staff and voice. */
     const pending = new Map<string, { note: StaveNote; line: number; n: number }>();
@@ -188,7 +206,7 @@ export function SheetView(p: Props) {
 
       // Staves for this bar, top to bottom.
       const parts = score.staves.map((st, k) => {
-        const stave = new Stave(MARGIN + col * staveW, CHORD_ROOM + line * lineH + k * STAFF_GAP, staveW);
+        const stave = new Stave(geometry[i].x, CHORD_ROOM + line * lineH + k * STAFF_GAP, geometry[i].w);
         if (col === 0) {
           stave.addClef(st.clef);
           if (fifths !== 0) stave.addKeySignature(vexKeySpec(fifths));
@@ -293,7 +311,7 @@ export function SheetView(p: Props) {
         end,
         x0: stave0.getX(),
         x1: stave0.getX() + stave0.getWidth(),
-        points: [...top.values.map((v, k) => [v.time, top.notes[k].getAbsoluteX()] as [number, number]), [end, stave0.getNoteEndX()]],
+        points: [...top.values.map((v, k) => [v.time, top.notes[k].getAbsoluteX() - (top.notes[k].getMetrics?.().modLeftPx ?? 0)] as [number, number]), [end, stave0.getNoteEndX()]],
         staves: parts.map(({ stave, st }) => ({ top: stave.getYForLine(0), clef: st.clef })),
       });
 
@@ -382,7 +400,7 @@ export function SheetView(p: Props) {
   const latest = useRef(p.notes);
   latest.current = p.notes;
   /** The selection is the note just typed (length keys then set the next note, not this one). */
-  const justWrote = useRef(false);
+  const [justWrote, setJustWrote] = useState(false);
   /** The last note entered from MIDI, to gather a chord played together. */
   const lastStep = useRef<{ at: number; start: number; end: number } | null>(null);
   useEffect(() => {
@@ -433,7 +451,7 @@ export function SheetView(p: Props) {
     const res = writeNote(latest.current, start, end, pitch, chord);
     const note = spell ? { ...res.note, spell } : res.note;
     commit(spell ? res.notes.map((n) => (n === res.note ? note : n)) : res.notes, note, end);
-    justWrote.current = true;
+    setJustWrote(true);
     setNextAcc(null);
     p.onPreview(pitch);
     return { start, end };
@@ -465,7 +483,7 @@ export function SheetView(p: Props) {
   };
   /** ♯ ♭ ♮: on the selected note, or held for the next note written. */
   const accidental = (acc: 1 | -1 | 0) => {
-    if (sel && !justWrote.current) setAccidental(sel, acc);
+    if (sel && !justWrote) setAccidental(sel, acc);
     else setNextAcc((cur) => (cur === acc ? null : acc));
   };
 
@@ -510,7 +528,7 @@ export function SheetView(p: Props) {
       const w = d?.v.src?.[0];
       const n = w ? original(w) : null;
       if (n) {
-        justWrote.current = false;
+        setJustWrote(false);
         setSel(n);
         setCursor(advance(grid, n.start, noteQuarters(n), swingRatio));
         p.onPreview(n.pitch);
@@ -525,6 +543,11 @@ export function SheetView(p: Props) {
     const bar = inBar.reduce((a, b) => (Math.abs(midY(b) - y) < Math.abs(midY(a) - y) ? b : a));
     const staff = bar.staves.reduce((a, st) => (Math.abs(st.top + 20 - y) < Math.abs(a.top + 20 - y) ? st : a));
     const halfSpaces = (y - staff.top) / 5;
+    // Only on the staff or a few ledger lines off it; elsewhere a click just deselects.
+    if (halfSpaces < -7 || halfSpaces > 15) {
+      setSel(null);
+      return;
+    }
     const writtenPitch = withNextAcc(pitchAtStaff(halfSpaces, staff.clef, 0), pitchAtStaff(halfSpaces, staff.clef, fifths));
     const start = snapTime(grid, timeAt(bar, x), baseQuarters, swingRatio);
     place(start, writtenPitch - inst.semitones, e.shiftKey, accSpell());
@@ -563,7 +586,7 @@ export function SheetView(p: Props) {
       const lengthKey = LENGTHS.find((l) => l.key === k);
       if (lengthKey) {
         setLen(lengthKey.id);
-        if (sel && !justWrote.current) {
+        if (sel && !justWrote) {
           const end = advance(grid, sel.start, lengthKey.quarters * (dotted ? 1.5 : 1), swingRatio);
           const { notes, note } = setLength(latest.current, sel, end);
           commit(notes, note, end);
@@ -590,23 +613,31 @@ export function SheetView(p: Props) {
           note,
           cursor,
         );
-        justWrote.current = false;
+        setJustWrote(false);
         p.onPreview(note.pitch);
         return done();
       }
       if (k === "ArrowLeft" || k === "ArrowRight") {
-        const order = [...latest.current].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
-        if (sel) {
-          const i = order.indexOf(sel);
-          const next = order[i + (k === "ArrowRight" ? 1 : -1)];
-          if (next) {
-            justWrote.current = false;
-            setSel(next);
-            setCursor(advance(grid, next.start, noteQuarters(next), swingRatio));
-            p.onPreview(next.pitch);
-          }
+        // One stop per onset (a chord is one stop, its top note selected).
+        const tops = [...latest.current].sort((a, b) => a.start - b.start || b.pitch - a.pitch).filter((n, i, all) => i === 0 || Math.abs(n.start - all[i - 1].start) > 1e-3);
+        const right = k === "ArrowRight";
+        let next: TimedNote | undefined;
+        if (sel && !justWrote) {
+          const i = tops.findIndex((n) => Math.abs(n.start - sel.start) < 1e-3);
+          next = tops[i + (right ? 1 : -1)];
         } else {
-          setCursor(advance(grid, insertAt(), (k === "ArrowRight" ? 1 : -1) * quarters, swingRatio));
+          const at = insertAt();
+          next = right ? tops.find((n) => n.start >= at - 1e-3) : [...tops].reverse().find((n) => n.start < at - 1e-3);
+        }
+        if (next) {
+          setJustWrote(false);
+          setSel(next);
+          setCursor(advance(grid, next.start, noteQuarters(next), swingRatio));
+          p.onPreview(next.pitch);
+        } else if (right) {
+          // Past the last note: the caret moves on to the empty beats.
+          setSel(null);
+          setCursor(advance(grid, insertAt(), quarters, swingRatio));
         }
         return done();
       }
@@ -625,10 +656,15 @@ export function SheetView(p: Props) {
 
   // Mark the selected note on the staff.
   useEffect(() => {
-    const w = sel ? written[p.notes.indexOf(sel)] : undefined;
+    const w = sel && !justWrote ? written[p.notes.indexOf(sel)] : undefined;
     for (const d of drawn.current) d.el.classList.toggle("sel", !!w && !!d.v.src?.includes(w));
   });
-  const cursorBar = editing && cursor !== null ? (layout.find((b) => cursor >= b.start - 1e-3 && cursor < b.end - 1e-3) ?? null) : null;
+  // The caret shows where the next note goes; hidden while a note is picked (it goes after that note).
+  const caretShown = editing && cursor !== null && !(sel && !justWrote);
+  const lastBar = layout[layout.length - 1];
+  const cursorBar = caretShown ? (layout.find((b) => cursor! >= b.start - 1e-3 && cursor! < b.end - 1e-3) ?? (lastBar && cursor! >= lastBar.end - 1e-3 ? lastBar : null)) : null;
+  /** Past the last bar the caret waits at its end (the next note adds a bar). */
+  const caretX = cursorBar && cursor !== null ? (cursor >= cursorBar.end - 1e-3 ? cursorBar.x1 - 12 : xAt(cursorBar, cursor) - 5) : 0;
 
   // ---------- Follow playback ----------
   useEffect(() => {
@@ -878,8 +914,8 @@ export function SheetView(p: Props) {
               − Bar
             </button>
           </div>
-          <span className="insp-hint">
-            Click the staff, play your MIDI keyboard, or type A–G to write notes. ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave), 3–7 length, 0 rest, ⌫ delete.
+          <span className="insp-hint" title="Click the staff (⇧ adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · 0 rest · ⌫ delete · ⌘Z undo · Esc done">
+            Click the staff, play MIDI, or type A–G. ←→ move, ↑↓ pitch, 3–7 length.
           </span>
         </div>
       )}
@@ -919,7 +955,7 @@ export function SheetView(p: Props) {
             )}
             <div className={`sheet-score ${editing ? "editing" : ""}`} onClick={editing ? editClick : undefined}>
               {cursorBar && cursor !== null && (
-                <div className="sheet-cursor" style={{ left: xAt(cursorBar, cursor) - 6, top: cursorBar.y - 14, height: (cursorBar.staves[cursorBar.staves.length - 1].top - cursorBar.y) + 68 }} />
+                <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} className="sheet-cursor" style={{ left: caretX, top: cursorBar.y - 10, height: cursorBar.staves[cursorBar.staves.length - 1].top - cursorBar.y + 60 }} />
               )}
               <div className="sheet-chords">
                 {layout.map((b, i) => (

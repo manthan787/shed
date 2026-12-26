@@ -23,7 +23,8 @@ export type LengthId = (typeof LENGTHS)[number]["id"];
 
 const EPS = 1e-4;
 /** Written notes end a touch early, so repeated pitches re-strike and read back at full length. */
-const GAP = 0.94;
+/** Written notes stop just short of their full length (so repeated notes sound apart) without reading shorter. */
+const shorten = (start: number, end: number) => end - Math.min(0.03, (end - start) * 0.06);
 
 /** The segment holding `t`: seconds per beat and beats per quarter note. */
 function seg(g: Grid, t: number) {
@@ -64,7 +65,7 @@ export function advance(g: Grid, t: number, quarters: number, swing: number | nu
  * sounding into it is cut short. With `chord`, add it to what's there.
  */
 export function writeNote(notes: TimedNote[], start: number, end: number, pitch: number, chord = false, velocity = 90): { notes: TimedNote[]; note: TimedNote } {
-  const note: TimedNote = { pitch, start, end: start + (end - start) * GAP, velocity };
+  const note: TimedNote = { pitch, start, end: shorten(start, end), velocity };
   if (chord) {
     const rest = notes.filter((n) => !(Math.abs(n.start - start) < EPS && n.pitch === pitch));
     return { notes: sortNotes([...rest, note]), note };
@@ -76,14 +77,14 @@ export function writeNote(notes: TimedNote[], start: number, end: number, pitch:
 export function clear(notes: TimedNote[], start: number, end: number): TimedNote[] {
   return notes.flatMap((n) => {
     if (n.start >= start - EPS && n.start < end - EPS) return [];
-    if (n.start < start - EPS && n.end > start) return [{ ...n, end: Math.max(n.start + 0.01, start - (start - n.start) * (1 - GAP)) }];
+    if (n.start < start - EPS && n.end > start) return [{ ...n, end: Math.max(n.start + 0.01, shorten(n.start, start)) }];
     return [n];
   });
 }
 
 /** Change a note's length, overwriting what follows it. */
 export function setLength(notes: TimedNote[], n: TimedNote, end: number): { notes: TimedNote[]; note: TimedNote } {
-  const note = { ...n, end: n.start + (end - n.start) * GAP };
+  const note = { ...n, end: shorten(n.start, end) };
   // Notes starting under the new length go; chord notes on the same start stay.
   const kept = notes.filter((x) => x !== n && !(x.start > n.start + EPS && x.start < end - EPS));
   return { notes: sortNotes([...kept, note]), note };

@@ -1728,6 +1728,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   blankSpan={sheetSpan}
                   onSpan={setSheetSpan}
                   stepInput={stepInput}
+                  writtenSheet={clip?.kind === "take" && take?.source === "written"}
                   onNewSheet={track && !recording ? newSheet : null}
                   soloPlaying={playing && notesMode === "solo"}
                   onClose={toggleSheet}
