@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Lead sheet rhythm**
+- **Grid** in the lead sheet header sets the finest rhythm written, like a score quantize in a DAW: 1/4, 1/8, 1/8T or 1/16. **Auto** (the default) still picks 8ths, triplets or 16ths beat by beat
+- Swung eighths in a line with 16ths are no longer written as triplets: the swing amount was being measured from the 16ths too
+
 **Google Drive sync, built in**
 - **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
 - Shed only asks for access to files it creates: it can't see anything else in your Drive

@@ -28,6 +28,20 @@ export const FEELS: { id: Feel; label: string }[] = [
   { id: "straight8", label: "Straight" },
 ];
 
+/**
+ * The finest rhythm to write, like a score quantize in a DAW. "auto" picks
+ * 8ths, triplets or 16ths beat by beat; the rest fix the grid.
+ */
+export type Resolution = "auto" | "4" | "8" | "8t" | "16";
+
+export const RESOLUTIONS: { id: Resolution; label: string; title: string }[] = [
+  { id: "auto", label: "Auto", title: "8ths, triplets or 16ths, whichever fits each beat" },
+  { id: "4", label: "1/4", title: "Quarter notes" },
+  { id: "8", label: "1/8", title: "Eighth notes (swung or straight)" },
+  { id: "8t", label: "1/8T", title: "Eighth-note triplets" },
+  { id: "16", label: "1/16", title: "Eighths and sixteenths, no triplets" },
+];
+
 /** Steps per beat: 8ths (6), triplets (4) and 16ths (3) all land on it. */
 const S = 12;
 
@@ -39,13 +53,23 @@ interface Division {
   cost: number;
 }
 
-function divisions(feel: Feel, swing: number): Division[] {
+function divisions(feel: Feel, swing: number, res: Resolution = "auto"): Division[] {
   const and = feel === "swing8" ? swing : 0.5;
-  return [
-    { steps: [0, 6], fracs: [0, and], cost: 0 },
-    { steps: [0, 4, 8], fracs: [0, 1 / 3, 2 / 3], cost: 0.012 },
-    { steps: [0, 3, 6, 9], fracs: [0, 0.25, 0.5, 0.75], cost: 0.01 },
-  ];
+  const eighths = { steps: [0, 6], fracs: [0, and], cost: 0 };
+  const triplets = { steps: [0, 4, 8], fracs: [0, 1 / 3, 2 / 3], cost: 0.012 };
+  const sixteenths = { steps: [0, 3, 6, 9], fracs: [0, 0.25, 0.5, 0.75], cost: 0.01 };
+  switch (res) {
+    case "4":
+      return [{ steps: [0], fracs: [0], cost: 0 }];
+    case "8":
+      return [eighths];
+    case "8t":
+      return [{ ...triplets, cost: 0 }];
+    case "16":
+      return [eighths, sixteenths];
+    default:
+      return [eighths, triplets, sixteenths];
+  }
 }
 
 const nearest = (fracs: number[], f: number) => fracs.reduce((best, x, k) => (Math.abs(x - f) < Math.abs(fracs[best] - f) ? k : best), 0);
@@ -169,7 +193,7 @@ interface Event {
  * `span` fixes the bars to cover (for the second staff of a piano score,
  * which must line up with the first even where it rests).
  */
-export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: Feel, span?: { from: number; to: number }): Sheet {
+export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: Feel, span?: { from: number; to: number }, res: Resolution = "auto"): Sheet {
   if (g.length === 0 || (notes.length === 0 && !span)) return { measures: [], swing: null };
   const sorted = [...notes].sort((a, b) => a.start - b.start);
   const from = span?.from ?? sorted[0].start;
@@ -203,7 +227,7 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
       return barStep[i] / S + f;
     }),
   );
-  const divs = divisions(feel, feel === "swing8" ? (swing ?? 2 / 3) : 0.5);
+  const divs = divisions(feel, feel === "swing8" ? (swing ?? 2 / 3) : 0.5, res);
 
   // Choose each beat's division from the onsets in it.
   const fracsByBeat = new Map<number, number[]>();
@@ -230,15 +254,15 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
   const quantise = (t: number, isEnd = false) => {
     const w = where(t);
     const d = division.get(w.beat) ?? divs[0];
-    if (!isEnd) return w.beat * S + d.steps[nearest(d.fracs, w.frac)];
-    // An end may also land on the next beat.
+    // Onsets and ends may land on the next beat (on a coarse grid, a late note does).
     const k = nearest([...d.fracs, 1], w.frac);
+    if (!isEnd && k < d.steps.length) return w.beat * S + d.steps[k];
     return w.beat * S + (k === d.steps.length ? S : d.steps[k]);
   };
   /** The shortest value in the division of the beat a step falls in. */
   const minLen = (step: number) => {
     const d = division.get(Math.floor(step / S)) ?? divs[0];
-    return d.steps[1] - d.steps[0];
+    return d.steps.length > 1 ? d.steps[1] - d.steps[0] : S;
   };
 
   // Onsets → events; same-step onsets become chords; one voice.
@@ -452,20 +476,20 @@ export function splitMelody(notes: TimedNote[]): { melody: TimedNote[]; inner: T
 }
 
 /** Notation for a take: one staff, or a grand staff for two hands. */
-export function buildScore(notes: TimedNote[], g: Grid, duration: number, feel: Feel, layout: "auto" | "single" | "piano" = "auto"): Score {
+export function buildScore(notes: TimedNote[], g: Grid, duration: number, feel: Feel, layout: "auto" | "single" | "piano" = "auto", res: Resolution = "auto"): Score {
   const hands = layout === "single" ? null : (splitHands(notes) ?? (layout === "piano" && notes.length ? assignHands(notes) : null));
   if (notes.length === 0) return { staves: [{ clef: "treble", sheet: buildSheet(notes, g, duration, feel) }], swing: null };
   const span = { from: Math.min(...notes.map((n) => n.start)), to: Math.max(...notes.map((n) => n.end)) };
   if (!hands) {
     const { melody, inner } = splitMelody(notes);
-    const sheet = buildSheet(melody, g, duration, feel, span);
-    const held = inner.length ? buildSheet(inner, g, duration, feel, span) : undefined;
+    const sheet = buildSheet(melody, g, duration, feel, span, res);
+    const held = inner.length ? buildSheet(inner, g, duration, feel, span, res) : undefined;
     return { staves: [{ clef: chooseClef(notes), sheet, inner: held }], swing: sheet.swing };
   }
   const { melody, inner } = splitMelody(hands.right);
-  const right = buildSheet(melody, g, duration, feel, span);
-  const held = inner.length ? buildSheet(inner, g, duration, feel, span) : undefined;
-  const left = buildSheet(hands.left, g, duration, feel, span);
+  const right = buildSheet(melody, g, duration, feel, span, res);
+  const held = inner.length ? buildSheet(inner, g, duration, feel, span, res) : undefined;
+  const left = buildSheet(hands.left, g, duration, feel, span, res);
   return {
     staves: [
       { clef: "treble", sheet: right, inner: held },

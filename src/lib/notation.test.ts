@@ -73,6 +73,20 @@ describe("notation", () => {
     expect(rhythm(sheet.measures[0].values)).toBe("16 16 8 16 16 8 8 8 16 16 8");
   });
 
+  it("writes to a fixed grid resolution", () => {
+    // Four 16ths, then a swung eighth pair, then a quarter.
+    const at = [0, 0.25, 0.5, 0.75, 1, 1.66, 2];
+    const notes = at.map((b, i) => n(60 + i, b * 0.5, ((at[i + 1] ?? b + 1) - 0.03) * 0.5));
+    const rh = (res: "auto" | "4" | "8" | "8t" | "16") => rhythm(buildSheet(notes, grid, 100, "swing8", undefined, res).measures[0].values);
+    expect(rh("auto")).toBe("16 16 16 16 8 8 q rq");
+    expect(rh("16")).toBe("16 16 16 16 8 8 q rq");
+    // On 8ths the 16ths collapse into eighths (chords where two land together).
+    expect(rh("8")).toBe("8 8 8 8 q rq");
+    expect(rh("8t").split(" ").every((v) => v.includes("t") || v.startsWith("r") || v === "q")).toBe(true);
+    // On quarters a late offbeat goes to the next beat.
+    expect(rh("4")).toBe("q q q rq");
+  });
+
   it("exports MusicXML", () => {
     const sheet = buildSheet([n(67, 0.5, 2.5)], grid, 100, "straight8");
     const xml = toMusicXml(sheet, "Lick & riff", "treble");

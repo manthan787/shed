@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, type StemmableNote } from "vexflow/bravura";
 import { engine, type TimedNote } from "../lib/engine";
 import type { Grid } from "../lib/grid";
-import { buildScore, FEELS, toMusicXml, vexKey, type Feel, type NoteValue } from "../lib/notation";
+import { buildScore, FEELS, RESOLUTIONS, toMusicXml, vexKey, type Feel, type NoteValue, type Resolution } from "../lib/notation";
 import { anchorGrid, beatsBetween, guessGrid } from "../lib/grid";
 import { chordSpans } from "../lib/harmony";
 import { hasVoicings, tidyChord, transposeChord, type ChordSymbol } from "../lib/harmony";
@@ -27,6 +27,8 @@ interface Props {
   feel: Feel;
   height: number;
   onFeel: (f: Feel) => void;
+  resolution: Resolution;
+  onResolution: (r: Resolution) => void;
   onSeek: (t: number) => void;
   /** Title for the export and the printed page. */
   title: string;
@@ -111,8 +113,8 @@ export function SheetView(p: Props) {
   const written = useMemo(() => (inst.semitones ? p.notes.map((n) => ({ ...n, pitch: n.pitch + inst.semitones })) : p.notes), [p.notes, inst.semitones]);
   // Horns read one line; a piano take spread over both hands gets a grand staff.
   const score = useMemo(
-    () => buildScore(written, grid, p.duration, p.feel, inst.semitones ? "single" : p.staves),
-    [written, grid, p.duration, p.feel, inst.semitones, p.staves],
+    () => buildScore(written, grid, p.duration, p.feel, inst.semitones ? "single" : p.staves, p.resolution),
+    [written, grid, p.duration, p.feel, inst.semitones, p.staves, p.resolution],
   );
   const sheet = score.staves[0].sheet;
   const clef = score.staves[0].clef;
@@ -381,6 +383,16 @@ export function SheetView(p: Props) {
             </button>
           ))}
         </div>
+        <label className="sheet-select" title="The finest rhythm to write, like a score quantize. Auto picks 8ths, triplets or 16ths beat by beat.">
+          <span>Grid</span>
+          <select value={p.resolution} onChange={(e) => p.onResolution(e.target.value as Resolution)}>
+            {RESOLUTIONS.map((r) => (
+              <option key={r.id} value={r.id} title={r.title}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
         {sheet.swing !== null && (
           <span className="insp-hint" title="Where the offbeat eighths land, as a share of the beat. 50% is straight, 67% is triplet swing.">
             Played at {Math.round(sheet.swing * 100)}% swing

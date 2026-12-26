@@ -67,6 +67,8 @@ export interface Settings {
   showHeard?: boolean;
   /** Lead sheet bars: count from the cycle's start (default) or follow the song's bars. */
   sheetBars?: "cycle" | "song";
+  /** Lead sheet rhythm grid (finest value written), like a DAW's score quantize. */
+  sheetGrid?: "auto" | "4" | "8" | "8t" | "16";
 }
 
 export const defaultSession = (): Session => ({

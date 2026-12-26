@@ -1763,6 +1763,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   feel={settings.feel}
                   height={settings.sheetHeight}
                   onFeel={(feel) => setSettings((st) => ({ ...st, feel }))}
+                  resolution={settings.sheetGrid ?? "auto"}
+                  onResolution={(sheetGrid) => setSettings((st) => ({ ...st, sheetGrid }))}
                   onSeek={seek}
                   title={sheetTitle}
                   keyFifths={sheetKey}
