@@ -1,3 +1,5 @@
+import { GRID_DIVISIONS, type GridDivision } from "../lib/grid";
+
 interface Props {
   span: number;
   duration: number;
@@ -10,6 +12,10 @@ interface Props {
   onAmpZoom: (z: number) => void;
   display: "wave" | "spectrum";
   onDisplay: (d: "wave" | "spectrum") => void;
+  division: GridDivision;
+  onDivision: (d: GridDivision) => void;
+  /** No tempo yet: there's no beat grid to divide. */
+  hasGrid: boolean;
 }
 
 /** Human-readable visible span: "4:12", "8.3 s", "120 ms". */
@@ -37,6 +43,17 @@ export function ZoomBar(p: Props) {
           Notes
         </button>
       </div>
+      <span className="zb-sep" />
+      <label className="zb-grid" title={p.hasGrid ? "Grid lines between the beats, to see where notes land (drags snap to them)" : "Set a tempo first: the grid divides its beats"}>
+        <span>Grid</span>
+        <select value={p.division} disabled={!p.hasGrid} onChange={(e) => p.onDivision(e.target.value as GridDivision)}>
+          {GRID_DIVISIONS.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <span className="zb-sep" />
       <label className="amp" title={p.display === "wave" ? "Waveform height (⌥ + scroll)" : "Spectrogram brightness (⌥ + scroll)"}>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M1 6h1.5M3.5 3v6M6 1v10M8.5 3.5v5M11 6H10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>

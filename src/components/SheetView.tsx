@@ -384,7 +384,7 @@ export function SheetView(p: Props) {
           ))}
         </div>
         <label className="sheet-select" title="The finest rhythm to write, like a score quantize. Auto picks 8ths, triplets or 16ths beat by beat.">
-          <span>Grid</span>
+          <span>Quantize</span>
           <select value={p.resolution} onChange={(e) => p.onResolution(e.target.value as Resolution)}>
             {RESOLUTIONS.map((r) => (
               <option key={r.id} value={r.id} title={r.title}>

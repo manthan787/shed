@@ -1688,6 +1688,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 name={meta?.title ?? track.name}
                 onAddMarker={() => addMarker()}
                 display={settings.trackView ?? "wave"}
+                division={settings.trackGrid ?? "auto"}
                 onSectionFromRange={sectionFromRange}
                 onSectionClick={clickSection}
                 onLoopSection={loopSection}
@@ -1745,6 +1746,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onAmpZoom={setAmpZoom}
                 display={settings.trackView ?? "wave"}
                 onDisplay={(trackView) => setSettings((st) => ({ ...st, trackView }))}
+                division={settings.trackGrid ?? "auto"}
+                onDivision={(trackGrid) => setSettings((st) => ({ ...st, trackGrid }))}
+                hasGrid={grid.length > 0}
               />
               </div>
               <Overview peaks={track.peaks} duration={duration} position={position} view={view} loop={loop} onViewChange={setView} />

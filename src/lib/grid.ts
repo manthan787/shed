@@ -301,3 +301,59 @@ export function anchorGrid(g: Grid, anchor: number, firstNote: number, duration:
   const back = firstNote < b.time - EPS ? Math.ceil((b.time - firstNote) / bar - EPS) : 0;
   return [{ ...s, id: `${s.id}-anchor`, start: b.time - back * bar }, ...g.slice(i + 1)];
 }
+
+/** How finely to divide the beat grid on the track, like a DAW's grid setting. */
+export type GridDivision = "auto" | "1/4" | "1/8" | "1/8t" | "1/16" | "1/16t";
+
+export const GRID_DIVISIONS: { id: GridDivision; label: string }[] = [
+  { id: "auto", label: "Auto" },
+  { id: "1/4", label: "1/4" },
+  { id: "1/8", label: "1/8" },
+  { id: "1/8t", label: "1/8T" },
+  { id: "1/16", label: "1/16" },
+  { id: "1/16t", label: "1/16T" },
+];
+
+/** Pixels a division line needs before it's drawn. */
+const AUTO_PX = 14;
+const MIN_PX = 5;
+
+/**
+ * Lines per beat for a division in a segment (1 = beats only). The note
+ * value is read against the beat unit, so 1/16 is four a beat in 4/4 and
+ * two in 6/8. "auto" divides as finely as `beatPx` (pixels per beat) has
+ * room for, like a DAW's adaptive grid; a fixed division drops to beats
+ * when its lines would run together.
+ */
+export function divisionsPerBeat(d: GridDivision, unit: number, beatPx: number): number {
+  if (d === "auto") {
+    for (const den of [16, 8]) {
+      const n = Math.round(den / unit);
+      if (n > 1 && beatPx / n >= AUTO_PX) return n;
+    }
+    return 1;
+  }
+  const den = Number(d.slice(2).replace("t", ""));
+  const n = Math.max(1, Math.round((den / unit) * (d.endsWith("t") ? 1.5 : 1)));
+  return beatPx / n >= MIN_PX ? n : 1;
+}
+
+/** Division lines between the beats in `[from, to)` (not the beats themselves). */
+export function divisionsBetween(g: Grid, from: number, to: number, duration: number, d: GridDivision, pxPerSec: number): number[] {
+  const out: number[] = [];
+  g.forEach((s, i) => {
+    const p = period(s);
+    const n = divisionsPerBeat(d, s.unit, p * pxPerSec);
+    if (n <= 1) return;
+    const end = Math.min(segmentEnd(g, i, duration), to);
+    // From the beat at or before `from`, so the first partial beat is divided too.
+    for (const b of beatsBetween(g, Math.max(s.start, from - p), end, duration)) {
+      if (b.time < s.start - EPS) continue;
+      for (let k = 1; k < n; k++) {
+        const t = b.time + (k * p) / n;
+        if (t >= from && t < end - EPS) out.push(t);
+      }
+    }
+  });
+  return out;
+}

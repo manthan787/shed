@@ -5,7 +5,7 @@ import { clamp, css, formatTime } from "../lib/time";
 import { engine, SPEC_LOW_MIDI, SPEC_PER_SEMITONE, SPEC_ROWS, type TimedNote, type WaveDetail } from "../lib/engine";
 import { CycleIcon } from "./Icons";
 import { noteName } from "../lib/chords";
-import { beatsBetween, period, segmentEnd, sigLabel, tempoLabel, type Grid, type TempoSegment } from "../lib/grid";
+import { beatsBetween, divisionsBetween, period, segmentEnd, sigLabel, tempoLabel, type Grid, type GridDivision, type TempoSegment } from "../lib/grid";
 
 /** Heights of the stacked lanes, in CSS pixels. */
 export const MARKER_H = 26;
@@ -69,6 +69,8 @@ interface Props {
   onAddMarker: () => void;
   /** The audio track as a waveform, or as a spectrogram laid out by pitch. */
   display: "wave" | "spectrum";
+  /** How finely to divide the beats with grid lines (and snap). */
+  division: GridDivision;
   /** Make a section from a range (a dragged span in the section strip, or the cycle). */
   onSectionFromRange: (start: number, end: number) => void;
   /** A click on a section (Shift: cycle from the selected one through this one). */
@@ -152,6 +154,9 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
  * cycle (loop) bar, and the recording drawn as a single region.
  */
 /** The time span a clip covers: its region, or its notes with a little air. */
+/** A grid line drawn over the waveform or a clip: bars strongest, divisions faintest. */
+const overlay = (a: number) => `rgba(255,255,255,${Math.min(0.14, a * 0.2).toFixed(3)})`;
+
 export function clipRegion(clip: MidiClip): Region {
   if (clip.region) return clip.region;
   const s = Math.min(...clip.notes.map((n) => n.start));
@@ -418,6 +423,18 @@ export function Arrangement(props: Props) {
           }
         }
       });
+      // Divisions between the beats (8ths, 16ths, triplets): faint lines, small ticks.
+      for (const t of divisionsBetween(grid, view.start, view.end + 1e-3, duration, props.division, 1 / secsPerPx)) {
+        const x = Math.round(tToX(t)) + 0.5;
+        ctx.fillStyle = c.grid;
+        ctx.globalAlpha = 0.6;
+        ctx.fillRect(x - 0.5, TOP, 1, h - TOP);
+        lines.push({ x, a: 0.25 });
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = c.dim;
+        ctx.fillRect(x - 0.5, TOP - 2, 1, 1);
+        ctx.globalAlpha = 1;
+      }
       ctx.font = `500 10.5px ${font}`;
     }
 
@@ -605,7 +622,7 @@ export function Arrangement(props: Props) {
     }
     // Bars and beats over the waveform, so transients can be lined up.
     for (const l of lines) {
-      ctx.fillStyle = `rgba(255,255,255,${(l.a * 0.13).toFixed(3)})`;
+      ctx.fillStyle = overlay(l.a);
       ctx.fillRect(l.x - 0.5, top, 1, rh - head);
     }
     ctx.restore();
@@ -669,6 +686,12 @@ export function Arrangement(props: Props) {
         // A faint line at each C for orientation.
         ctx.fillStyle = "rgba(255,255,255,0.07)";
         for (let p = lo; p <= hi; p++) if (p % 12 === 0) ctx.fillRect(x0, Math.round(yOfPitch(p) + rowH) - 0.5, x1 - x0, 1);
+        // The grid through the notes, to see where each one lands.
+        for (const l of lines) {
+          if (l.x < x0 || l.x > x1) continue;
+          ctx.fillStyle = overlay(l.a);
+          ctx.fillRect(l.x - 0.5, mTop + mhead, 1, mH - mhead);
+        }
         // The reference: outlines, red where you missed a note.
         clip.ghost?.forEach((n, gi) => {
           const nx0 = tToX(n.start);
@@ -797,7 +820,7 @@ export function Arrangement(props: Props) {
       ctx.closePath();
       ctx.fill();
     }
-  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clips, props.selectedClip, props.clipActive, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment, props.display, spec, specCanvas, hoverY]);
+  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clips, props.selectedClip, props.clipActive, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment, props.display, props.division, spec, specCanvas, hoverY]);
 
   // ---------- Zoom / pan ----------
   useEffect(() => {
@@ -868,7 +891,9 @@ export function Arrangement(props: Props) {
     const near = beatsBetween(g, xToT(tToX(t) - SNAP_PX * 2), xToT(tToX(t) + SNAP_PX * 2), duration);
     const fine = g.length > 0 && period(g[0]) / (span / Math.max(1, size.w)) >= 10;
     const beatTargets = near.filter((b) => fine || b.beat === 1).map((b) => b.time);
-    const targets = [...markers.map((m) => m.time), ...beatTargets, position, 0, duration];
+    // The grid's divisions too, where they're drawn.
+    const divTargets = divisionsBetween(g, xToT(tToX(t) - SNAP_PX * 2), xToT(tToX(t) + SNAP_PX * 2), duration, props.division, Math.max(1, size.w) / span);
+    const targets = [...markers.map((m) => m.time), ...beatTargets, ...divTargets, position, 0, duration];
     let best = t;
     let bestPx = SNAP_PX;
     for (const s of targets) {

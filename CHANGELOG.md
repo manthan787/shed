@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Grid on the track**
+- **Grid** in the toolbar above the track divides the beats with faint lines, like the grid in a DAW: **1/4**, **1/8**, **1/8T**, **1/16** or **1/16T**. **Auto** (the default) adds 8ths and 16ths as you zoom in. The lines run through the waveform, the spectrogram and your takes, so you can see where each note lands, and dragging the cycle or a section snaps to them
+- The lead sheet's rhythm menu is now called **Quantize**, so it isn't confused with the track's grid
+
 **Google Drive sync, built in**
 - **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
 - Shed only asks for access to files it creates: it can't see anything else in your Drive

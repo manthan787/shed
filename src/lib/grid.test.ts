@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   anchorGrid,
+  divisionsBetween,
+  divisionsPerBeat,
   beatsBetween,
   fitTaps,
   guessGrid,
@@ -129,5 +131,31 @@ describe("anchorGrid", () => {
 
   it("leaves the grid alone outside it", () => {
     expect(anchorGrid(g, 0.2, 0.2, 60)).toBe(g);
+  });
+});
+
+describe("grid divisions", () => {
+  it("reads the note value against the beat unit", () => {
+    expect(divisionsPerBeat("1/16", 4, 200)).toBe(4);
+    expect(divisionsPerBeat("1/8t", 4, 200)).toBe(3);
+    expect(divisionsPerBeat("1/16t", 4, 200)).toBe(6);
+    expect(divisionsPerBeat("1/4", 4, 200)).toBe(1);
+    expect(divisionsPerBeat("1/16", 8, 200)).toBe(2);
+  });
+
+  it("divides as finely as there's room for on auto", () => {
+    expect(divisionsPerBeat("auto", 4, 80)).toBe(4);
+    expect(divisionsPerBeat("auto", 4, 40)).toBe(2);
+    expect(divisionsPerBeat("auto", 4, 20)).toBe(1);
+  });
+
+  it("drops a fixed division that would run together", () => {
+    expect(divisionsPerBeat("1/16", 4, 12)).toBe(1);
+  });
+
+  it("puts lines between the beats, including the first partial beat", () => {
+    // 120 BPM from 0: beats every 0.5 s; 1/8 adds the offbeats.
+    const lines = divisionsBetween([seg(0, 120)], 0.6, 2, 60, "1/8", 400);
+    expect(lines.map((t) => +t.toFixed(3))).toEqual([0.75, 1.25, 1.75]);
   });
 });
