@@ -227,7 +227,7 @@ describe("beams in MusicXML", () => {
     expect(beamsOf([v("8", 0), v("16", 0)], 4).map((b) => b.filter(Boolean))).toEqual([["begin"], ["end", "backward hook"]]);
   });
   it("writes beam elements", () => {
-    const g: Grid = [{ start: 0, bpm: 120, beats: 4, unit: 4 }];
+    const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
     const xml = toMusicXml(buildSheet([0, 0.25, 0.5, 0.75].map((t, i) => ({ pitch: 60 + i, start: t, end: t + 0.24, velocity: 90 })), g, 4, "straight8"), "x", "treble");
     expect(xml).toContain('<beam number="1">begin</beam>');
     expect(xml).toContain('<beam number="1">end</beam>');
