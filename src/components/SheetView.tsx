@@ -257,7 +257,16 @@ export function SheetView(p: Props) {
           let group: StemmableNote[] = [];
           let groupBeat = -1;
           const flush = () => {
-            if (group.length) tuplets.push(new Tuplet(group, { numNotes: 3, notesOccupied: 2, bracketed: group.some((n) => n.isRest()) || vi > 0 }));
+            // Unbeamed triplets (quarters, halves, rests) need a bracket to read as a group.
+            if (group.length) {
+              // Tuplet moves rests towards the notes around them; keep them on the middle line.
+              const restLines = group.map((n) => (n instanceof StaveNote && n.isRest() ? n.getKeyProps()[0].line : null));
+              tuplets.push(new Tuplet(group, { numNotes: 3, notesOccupied: 2, bracketed: group.some((n) => n.isRest() || n.getDuration() !== "8") || vi > 0 }));
+              group.forEach((n, k) => {
+                const line = restLines[k];
+                if (line !== null && n instanceof StaveNote) n.setKeyLine(0, line);
+              });
+            }
             group = [];
           };
           values.forEach((v, k) => {
@@ -513,6 +522,19 @@ export function SheetView(p: Props) {
   const pick = (n: TimedNote) => {
     setJustWrote(false);
     setSel(n);
+    // A triplet length (⅓, ⅔ or 1⅓ quarters) shows as that length with the triplet on.
+    const trip = (["8", "q", "h"] as const).find((id) => {
+      const end = advance(grid, n.start, (LENGTHS.find((l) => l.id === id)!.quarters * 2) / 3, null);
+      return Math.abs(n.end - end) < 0.045 && Math.abs(n.end - advance(grid, n.start, noteQuarters(n), swingRatio)) > 0.02;
+    });
+    if (trip) {
+      setLen(trip);
+      setDotted(false);
+      setTriplet(true);
+      setCursor(advance(grid, n.start, (LENGTHS.find((l) => l.id === trip)!.quarters * 2) / 3, null));
+      p.onPreview(n.pitch);
+      return;
+    }
     const q = noteQuarters(n);
     setCursor(advance(grid, n.start, q, swingRatio));
     const base = LENGTHS.find((l) => Math.abs(l.quarters - q) < 1e-6) ?? LENGTHS.find((l) => Math.abs(l.quarters * 1.5 - q) < 1e-6);
@@ -686,12 +708,20 @@ export function SheetView(p: Props) {
         }
         return done();
       }
-      if ((k === "Backspace" || k === "Delete") && sel) {
-        commit(
-          latest.current.filter((n) => n !== sel),
-          null,
-          sel.start,
-        );
+      if (k === "Backspace" || k === "Delete") {
+        const onsets = [...latest.current].sort((a, b) => a.start - b.start || b.pitch - a.pitch).filter((n, i, all) => i === 0 || Math.abs(n.start - all[i - 1].start) > 1e-3);
+        if (sel && !justWrote) {
+          // The picked note goes; Backspace then picks the note before it.
+          const rest = latest.current.filter((n) => n !== sel);
+          const prev = k === "Backspace" ? [...onsets].reverse().find((n) => n.start < sel.start - 1e-3) : undefined;
+          commit(rest, null, sel.start);
+          if (prev) pick(prev);
+          return done();
+        }
+        // From the caret: Backspace takes the note (or chord) before it, Delete the one at it.
+        const at = insertAt();
+        const target = k === "Backspace" ? [...onsets].reverse().find((n) => n.start < at - 1e-3) : onsets.find((n) => Math.abs(n.start - at) < 1e-3);
+        if (target) commit(latest.current.filter((n) => Math.abs(n.start - target.start) > 1e-3), null, target.start);
         return done();
       }
     };

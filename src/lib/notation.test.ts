@@ -42,6 +42,31 @@ describe("notation", () => {
     expect(rhythm(sheet.measures[0].values).startsWith("8t 8t 8t")).toBe(true);
   });
 
+  it("writes quarter-note triplets across two beats", () => {
+    // Three notes in beats 1–2, each 2/3 of a beat (beat = 0.5 s).
+    const q = 1 / 3;
+    const notes = [0, 1, 2].map((k) => n(60 + k, k * q, k * q + q - 0.03));
+    for (const feel of ["straight8", "swing8"] as const) {
+      const sheet = buildSheet(notes, grid, 100, feel);
+      expect(rhythm(sheet.measures[0].values)).toBe("qt qt qt rh");
+      expect(new Set(sheet.measures[0].values.slice(0, 3).map((v) => v.beat)).size).toBe(1);
+    }
+  });
+
+  it("starts a quarter triplet on beat 2 after eighths", () => {
+    const q = 1 / 3;
+    const notes = [n(60, 0, 0.2), n(62, 0.25, 0.45), ...[0, 1, 2].map((k) => n(64 + k, 0.5 + k * q, 0.5 + k * q + q - 0.03))];
+    const sheet = buildSheet(notes, grid, 100, "straight8");
+    expect(rhythm(sheet.measures[0].values)).toBe("8 8 qt qt qt rq");
+  });
+
+  it("keeps a swung anticipation held over the beat as eighths, not a quarter triplet", () => {
+    // Beat 1, then the swung "and" held to beat 3.
+    const notes = [n(60, 0, 0.3), n(62, 1 / 3, 0.97)];
+    const sheet = buildSheet(notes, grid, 100, "swing8");
+    expect(rhythm(sheet.measures[0].values)).toBe("8 8~ q rh");
+  });
+
   it("merges simultaneous notes into a chord", () => {
     const sheet = buildSheet([n(60, 0, 0.5), n(64, 0.01, 0.5), n(67, 0, 0.5)], grid, 100, "straight8");
     expect(sheet.measures[0].values[0].pitches).toEqual([60, 64, 67]);

@@ -4,7 +4,8 @@
 
 **Write and edit the lead sheet**
 - **Edit** on the lead sheet lets you change the notes right on the staff: click to write a note where you click, type **A–G** for the next note, **↑↓** to change pitch, **3–7** for the length (16th to whole), **.** for dotted, **0** for a rest, **⌫** to delete and **⌘Z** to undo. Edits go back into the take or lick, so playback, practice and export all follow
-- **Triplets** (T) and a **rest** button: triplet 8ths, quarters or halves, and a rest at the caret or in place of the selected note
+- **Triplets** (T) and a **rest** button: triplet 8ths, quarters or halves, and a rest at the caret or in place of the selected note. Quarter-note triplets read as quarter triplets over two beats, played or written
+- **⌫** deletes the note before the caret (or the selected note, then selects the one before it)
 - **Play your MIDI keyboard** while editing to write notes at the cursor; notes played together become a chord
 - **Accidentals**: ♯ ♭ ♮ on the selected note or the next one you write, and ↑ spells a raised note as a sharp, ↓ a lowered one as a flat
 - **Undo and Redo** buttons (and ⌘Z / ⇧⌘Z, now also from the Edit menu on the Mac), and **+ Bar / − Bar** to add a bar or drop an empty last one

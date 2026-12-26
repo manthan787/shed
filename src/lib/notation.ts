@@ -257,7 +257,38 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     }
     division.set(beat, best);
   }
+  // Quarter-note triplets: three in the time of two beats (from beat 1 or 3).
+  // Every onset in the two beats sits on the ⅔-beat grid, one of them on its
+  // third slot (a swung "and" held over the beat is not one).
+  const absBeat = (t: number) => {
+    const { i, f } = beatPos(t);
+    return barStep[i] / S + f;
+  };
+  const q3 = new Set<number>();
+  if (res === "auto" || res === "8t") {
+    // Two beats from the beat a note starts in (any beat, within the bar), not overlapping.
+    let taken = -Infinity;
+    for (const n of sorted) {
+      const { i, f } = beatPos(n.start);
+      const idx = Math.floor(f + 0.1);
+      const wb = barStep[i] / S + idx;
+      if (wb < taken || idx + 1 >= bars[i].beats) continue;
+      const ks = sorted.map((m) => (absBeat(m.start) - wb) * 1.5).filter((k) => k >= -0.15 && k < 2.85);
+      if (ks.every((k) => Math.abs(k - Math.round(k)) < 0.15) && ks.some((k) => Math.round(k) === 2)) {
+        q3.add(wb);
+        taken = wb + 2;
+      }
+    }
+  }
+  const q3At = (abs: number) => {
+    for (const wb of q3) if (abs >= wb - 0.1 && abs < wb + 2 - 0.1) return wb;
+    return null;
+  };
+
   const quantise = (t: number, isEnd = false) => {
+    const abs = absBeat(t);
+    const wb = q3At(abs);
+    if (wb !== null) return Math.round(wb * S) + 8 * Math.max(0, Math.min(3, Math.round((abs - wb) * 1.5)));
     const w = where(t);
     const d = division.get(w.beat) ?? divs[0];
     // Onsets and ends may land on the next beat (on a coarse grid, a late note does).
@@ -267,6 +298,7 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
   };
   /** The shortest value in the division of the beat a step falls in. */
   const minLen = (step: number) => {
+    if (q3At(step / S) !== null) return 8;
     const d = division.get(Math.floor(step / S)) ?? divs[0];
     return d.steps.length > 1 ? d.steps[1] - d.steps[0] : S;
   };
@@ -317,14 +349,22 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     }
     if (cursor < b1 - b0) pieces.push({ p0: cursor, p1: b1 - b0, pitches: null, tieOut: false });
 
+    // Quarter-triplet windows in this bar (steps from its start).
+    const wins = [...q3].map((wb) => Math.round(wb * S) - b0).filter((w) => w >= 0 && w < b1 - b0);
     for (const pc of pieces) {
-      const parts = splitPiece(pc.p0, pc.p1, S, bar.beats);
-      parts.forEach(([q0, q1], k) => {
-        const lastPart = k === parts.length - 1;
+      const cuts = wins.flatMap((w) => [w, w + 2 * S]).filter((c) => c > pc.p0 && c < pc.p1);
+      const pts = [pc.p0, ...cuts.sort((a, b) => a - b), pc.p1];
+      const subs: { q0: number; q1: number; win: number | null }[] = [];
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const [a, b] = [pts[k], pts[k + 1]];
+        const win = wins.find((w) => a >= w && b <= w + 2 * S && (a - w) % 8 === 0 && (b - w) % 8 === 0) ?? null;
+        if (win !== null) subs.push({ q0: a, q1: b, win });
+        else for (const [q0, q1] of splitPiece(a, b, S, bar.beats)) subs.push({ q0, q1, win: null });
+      }
+      subs.forEach(({ q0, q1, win }, k) => {
+        const lastPart = k === subs.length - 1;
         const tieAfter = pc.pitches !== null && (!lastPart || pc.tieOut);
         const len = q1 - q0;
-        // Off the 16th grid: a triplet value (pieces are kept within a beat).
-        const tripletPart = q0 % 3 !== 0 || q1 % 3 !== 0;
         const pushValue = (dur: string, dots: number, quarters: number, t0: number, t1: number, tie: boolean, triplet: boolean) =>
           values.push({
             pitches: pc.pitches,
@@ -332,16 +372,23 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
             dots,
             triplet,
             tieNext: tie,
-            beat: Math.floor(q0 / S),
+            // A quarter triplet groups by its window's first beat.
+            beat: Math.floor((win ?? q0) / S),
             time: bar.start + t0 * stepSecs,
             end: bar.start + t1 * stepSecs,
             quarters,
             ...(pc.src && q0 === pc.p0 && { src: pc.src }),
             ...(pc.prefer && { prefer: pc.prefer }),
           });
-        if (tripletPart) {
+        const beatQuarters = 4 / bar.unit;
+        if (win !== null && len < 2 * S) {
+          // A triplet quarter (one slot of three) or half (two).
+          pushValue(len === 8 ? "q" : "h", 0, (len / S) * beatQuarters, q0, q1, tieAfter, true);
+          return;
+        }
+        // Off the 16th grid: a triplet value (pieces are kept within a beat).
+        if (q0 % 3 !== 0 || q1 % 3 !== 0) {
           // One or two triplet slots: a triplet eighth or quarter.
-          const beatQuarters = 4 / bar.unit;
           pushValue(len <= 6 ? "8" : "q", 0, (len / S) * beatQuarters, q0, q1, tieAfter, true);
           return;
         }
