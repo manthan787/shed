@@ -322,8 +322,8 @@ const MIN_PX = 5;
  * Lines per beat for a division in a segment (1 = beats only). The note
  * value is read against the beat unit, so 1/16 is four a beat in 4/4 and
  * two in 6/8. "auto" divides as finely as `beatPx` (pixels per beat) has
- * room for, like a DAW's adaptive grid; a fixed division drops to beats
- * when its lines would run together.
+ * room for, like a DAW's adaptive grid; a fixed division steps down to a
+ * coarser one when its lines would run together.
  */
 export function divisionsPerBeat(d: GridDivision, unit: number, beatPx: number): number {
   if (d === "auto") {
@@ -333,9 +333,17 @@ export function divisionsPerBeat(d: GridDivision, unit: number, beatPx: number):
     }
     return 1;
   }
-  const den = Number(d.slice(2).replace("t", ""));
-  const n = Math.max(1, Math.round((den / unit) * (d.endsWith("t") ? 1.5 : 1)));
-  return beatPx / n >= MIN_PX ? n : 1;
+  let n = Math.max(1, Math.round((den(d) / unit) * (d.endsWith("t") ? 1.5 : 1)));
+  // Too close together: step down (16ths to 8ths, 16th triplets to 8th triplets) before giving up.
+  while (n > 1 && beatPx / n < MIN_PX) n = n % 2 === 0 ? n / 2 : n % 3 === 0 ? n / 3 : 1;
+  return n;
+}
+
+const den = (d: Exclude<GridDivision, "auto">) => Number(d.slice(2).replace("t", ""));
+
+/** Whether a division shows in full at this zoom (false: zoom in to see all its lines). */
+export function divisionFits(d: GridDivision, unit: number, beatPx: number): boolean {
+  return d === "auto" || divisionsPerBeat(d, unit, beatPx) === divisionsPerBeat(d, unit, Infinity);
 }
 
 /** Division lines between the beats in `[from, to)` (not the beats themselves). */

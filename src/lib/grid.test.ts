@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   anchorGrid,
+  divisionFits,
   divisionsBetween,
   divisionsPerBeat,
   beatsBetween,
@@ -149,8 +150,12 @@ describe("grid divisions", () => {
     expect(divisionsPerBeat("auto", 4, 20)).toBe(1);
   });
 
-  it("drops a fixed division that would run together", () => {
-    expect(divisionsPerBeat("1/16", 4, 12)).toBe(1);
+  it("steps a crowded division down instead of dropping it", () => {
+    expect(divisionsPerBeat("1/16", 4, 12)).toBe(2);
+    expect(divisionsPerBeat("1/16", 4, 6)).toBe(1);
+    expect(divisionsPerBeat("1/16t", 4, 20)).toBe(3);
+    expect(divisionFits("1/16", 4, 12)).toBe(false);
+    expect(divisionFits("1/16", 4, 40)).toBe(true);
   });
 
   it("puts lines between the beats, including the first partial beat", () => {

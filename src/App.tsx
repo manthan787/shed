@@ -58,7 +58,10 @@ import {
   splitAt,
   splitSection,
   updateSegment,
+  divisionFits,
+  GRID_DIVISIONS,
   type Grid,
+  type GridDivision,
 } from "./lib/grid";
 import { Shortcuts } from "./components/Shortcuts";
 
@@ -1552,6 +1555,18 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("keyup", onKeyUp);
     };
   }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, loopSection, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote, clipActive, clip, deleteClip, undo, togglePractice]);
+  /** Change the track grid; say so when the zoom is too wide to show all of its lines. */
+  const setTrackGrid = (trackGrid: GridDivision) => {
+    setSettings((st) => ({ ...st, trackGrid }));
+    const seg = grid[Math.max(0, segmentIndexAt(grid, (view.start + view.end) / 2))];
+    if (!seg) return;
+    const width = document.querySelector(".arr-wrap")?.clientWidth ?? window.innerWidth;
+    const beatPx = (60 / seg.bpm) * (width / Math.max(1e-6, view.end - view.start));
+    if (!divisionFits(trackGrid, seg.unit, beatPx)) {
+      const label = GRID_DIVISIONS.find((d) => d.id === trackGrid)?.label;
+      setNotice(`Zoom in to see the ${label} grid: its lines are too close together at this zoom (⌘= zooms in).`);
+    }
+  };
   menuRef.current = (id) => {
     if (id === "open") void openFile();
     else if (id === "import") setDialog("import");
@@ -1603,6 +1618,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         onToggleSheet={toggleSheet}
         onHelp={() => setDialog("help")}
         onSettings={() => setDialog("settings")}
+        division={settings.trackGrid ?? "auto"}
+        onDivision={setTrackGrid}
         recording={recording}
         libraryOpen={libraryOpen}
         practiceOpen={practiceOpen}
@@ -1775,9 +1792,6 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onAmpZoom={setAmpZoom}
                 display={settings.trackView ?? "wave"}
                 onDisplay={(trackView) => setSettings((st) => ({ ...st, trackView }))}
-                division={settings.trackGrid ?? "auto"}
-                onDivision={(trackGrid) => setSettings((st) => ({ ...st, trackGrid }))}
-                hasGrid={grid.length > 0}
               />
               </div>
               <Overview peaks={track.peaks} duration={duration} position={position} view={view} loop={loop} onViewChange={setView} />
@@ -1905,7 +1919,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       {dialog === "settings" && (
         <SettingsDialog
           settings={settings}
-          onChange={(patch) => setSettings((st) => ({ ...st, ...patch }))}
+          onChange={(patch) => {
+            if (patch.trackGrid) setTrackGrid(patch.trackGrid);
+            else setSettings((st) => ({ ...st, ...patch }));
+          }}
           version={version}
           checking={checking}
           onCheckUpdates={() => void checkNow()}

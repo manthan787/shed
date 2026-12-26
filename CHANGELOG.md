@@ -14,7 +14,7 @@
 - **Settings** gathers the app-wide options in one window: playing your MIDI keyboard through Shed, piano and metronome volume, what R records from, the latency allowance, the track's view and grid, the keyboard glow, and the lead sheet's instrument, eighths, quantize and bar 1. Open it with ⌘, or the gear in the toolbar
 
 **Grid on the track**
-- **Grid** in the toolbar above the track divides the beats with faint lines, like the grid in a DAW: **1/4**, **1/8**, **1/8T**, **1/16** or **1/16T**. **Auto** (the default) adds 8ths and 16ths as you zoom in. The lines run through the waveform, the spectrogram and your takes, so you can see where each note lands, and dragging the cycle or a section snaps to them
+- **Grid** in the display at the top (next to Speed and Pitch) divides the beats on the track with faint lines, like the grid in a DAW: **1/4**, **1/8**, **1/8T**, **1/16** or **1/16T**. **Auto** (the default) adds 8ths and 16ths as you zoom in. The lines run through the waveform, the spectrogram and your takes, so you can see where each note lands, and dragging the cycle or a section snaps to them. Zoomed out, a fine grid steps down to coarser lines, and Shed tells you to zoom in to see all of it
 - The lead sheet's rhythm menu is now called **Quantize**, so it isn't confused with the track's grid
 
 ## v0.6.4: Lead sheet rhythm grid

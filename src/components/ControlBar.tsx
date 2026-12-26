@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { formatTime } from "../lib/time";
 import type { ClickSettings } from "../lib/metronome";
 import { MetronomeMenu } from "./MetronomeMenu";
+import { GRID_DIVISIONS, type GridDivision } from "../lib/grid";
 import { CycleIcon, FolderIcon, GearIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, SongsIcon, PracticeIcon, ToStartIcon } from "./Icons";
 
 interface Props {
@@ -46,6 +47,8 @@ interface Props {
   onToggleSheet: () => void;
   onHelp: () => void;
   onSettings: () => void;
+  division: GridDivision;
+  onDivision: (d: GridDivision) => void;
 }
 
 function keyShift(semitones: number, cents: number) {
@@ -140,6 +143,20 @@ export function ControlBar(p: Props) {
             <span className="lcd-value small">{keyShift(p.semitones, p.cents)}</span>
             <span className="lcd-label">Pitch</span>
           </div>
+          <label
+            className={`lcd-cell lcd-grid ${p.hasTrack && p.hasGrid ? "live" : ""}`}
+            title={p.hasGrid ? "Grid: lines between the beats on the track, to see where notes land" : "Set a tempo first: the grid divides its beats"}
+          >
+            <span className="lcd-value small">{GRID_DIVISIONS.find((d) => d.id === p.division)?.label ?? "Auto"}</span>
+            <span className="lcd-label">Grid</span>
+            <select value={p.division} disabled={!p.hasTrack || !p.hasGrid} onChange={(e) => p.onDivision(e.target.value as GridDivision)} aria-label="Grid">
+              {GRID_DIVISIONS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
