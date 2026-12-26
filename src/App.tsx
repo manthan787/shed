@@ -34,7 +34,7 @@ import { PracticePanel } from "./components/PracticePanel";
 import { assess, referenceFor, type Assessment } from "./lib/assess";
 import { keyPlan, keyStep, passesToNextStep, trainerSpeed, wrapped } from "./lib/trainer";
 import { Arrangement, clipRegion, type LaneHit, type MidiClip } from "./components/Arrangement";
-import { LibraryPanel } from "./components/LibraryPanel";
+import { LicksPage } from "./components/LicksPage";
 import { SaveLickDialog, type LickDetails } from "./components/SaveLickDialog";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { ControlBar } from "./components/ControlBar";
@@ -208,14 +208,12 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [liveTick, setLiveTick] = useState(0);
   const [licks, setLicks] = useState<Lick[]>([]);
   const [selectedLickId, setSelectedLickId] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"library" | "practice" | null>(null);
-  const libraryOpen = panel === "library";
-  const setLibraryOpen = useCallback((v: boolean | ((o: boolean) => boolean)) => {
-    setPanel((cur) => {
-      const open = typeof v === "function" ? v(cur === "library") : v;
-      return open ? "library" : cur === "library" ? null : cur;
-    });
-  }, []);
+  const [panel, setPanel] = useState<"practice" | null>(null);
+  /** The licks page: every saved lick as sheet music, over the whole window. */
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  /** The lick whose recording is loading, to play it. */
+  const [lickLoading, setLickLoading] = useState<string | null>(null);
+  const pendingPlay = useRef(false);
   const practiceOpen = panel === "practice";
   const togglePractice = useCallback(() => setPanel((cur) => (cur === "practice" ? null : "practice")), []);
   const [libraryLocation, setLibraryLocation] = useState("");
@@ -1095,6 +1093,33 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     [track, focusLick, seek, loadPath],
   );
 
+  /** From the licks page: loop the lick against its recording (loading it first), or pause it. */
+  const playLick = useCallback(
+    async (l: Lick) => {
+      setSelectedLickId(l.id);
+      if (track?.path === l.song.path) {
+        const inside = last.current.pos >= l.region.start - 0.05 && last.current.pos <= l.region.end + 0.05;
+        if (playing && inside) {
+          engine.pause();
+          return;
+        }
+        focusLick(l);
+        seek(l.region.start);
+        engine.play();
+        return;
+      }
+      pendingLick.current = l;
+      pendingPlay.current = true;
+      setLickLoading(l.id);
+      try {
+        await loadPath(l.song.path);
+      } finally {
+        setLickLoading(null);
+      }
+    },
+    [track, playing, focusLick, seek, loadPath],
+  );
+
   // After loading a lick's recording, focus the lick.
   useEffect(() => {
     const l = pendingLick.current;
@@ -1102,6 +1127,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       pendingLick.current = null;
       focusLick(l);
       engine.seek(l.region.start);
+      if (pendingPlay.current) engine.play();
+      pendingPlay.current = false;
     }
   }, [track, focusLick]);
 
@@ -1807,7 +1834,30 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       )}
 
       <div className="main" style={{ "--sidebar-w": `${settings.sidebarWidth}px`, "--right-cols": rightCols } as React.CSSProperties}>
-        {track ? (
+        {libraryOpen ? (
+          <LicksPage
+            licks={licks}
+            location={libraryLocation}
+            currentSong={track?.path ?? null}
+            playing={playing}
+            position={position}
+            loadingId={lickLoading}
+            activeId={selectedLickId}
+            feel={settings.feel}
+            resolution={settings.sheetGrid ?? "auto"}
+            bars={settings.sheetBars ?? "cycle"}
+            speed={speed}
+            onSpeed={setSpeed}
+            onPlay={(l) => void playLick(l)}
+            onOpen={(l) => {
+              setLibraryOpen(false);
+              void openLick(l);
+            }}
+            onExport={exportLick}
+            onDelete={deleteLick}
+            onClose={() => setLibraryOpen(false)}
+          />
+        ) : track ? (
           <>
             <Inspector
               track={track}
@@ -1980,18 +2030,6 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 homeKey={homeKey}
                 keyStepIndex={trainerOn && keyRun.current ? keyStep(settings.trainer, passes) : null}
                 onClose={() => setPanel(null)}
-              />
-            )}
-            {libraryOpen && (
-              <LibraryPanel
-                licks={licks}
-                selected={selectedLickId}
-                location={libraryLocation}
-                currentSong={track.path}
-                onOpen={openLick}
-                onExport={exportLick}
-                onDelete={deleteLick}
-                onClose={() => setLibraryOpen(false)}
               />
             )}
           </>

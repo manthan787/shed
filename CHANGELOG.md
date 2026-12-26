@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Licks page
+
+- **Licks** (⌘B) now opens a page with every saved lick from every recording, drawn as sheet music with its song's tempo, key and chords.
+- Play a lick to loop its slice of the recording (Shed loads the recording if needed); the sounding note lights up. 50/75/100% speed on the page.
+- Search by title, song, collection or tag, or pick one recording. **Open** takes you to the lick in its recording to revise it.
+
 **Write and edit the lead sheet**
 - Clicking the lead sheet selects instead of writing: a note (anywhere in its column) is picked, a rest or empty beat gets the caret. Double-click writes a note; ⇧-click still adds to a chord. The caret stays visible after a picked note, and the box on a rest shows exactly what the next note fills.
 - Printing the lead sheet fits the page: lines were cut off at the right edge when the pane was wider than the paper.

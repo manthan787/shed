@@ -182,7 +182,7 @@ export function ControlBar(p: Props) {
         <button className={`tool ${p.practiceOpen ? "on" : ""}`} onClick={p.onTogglePractice} disabled={!p.hasTrack} title="Practice: score your takes, speed trainer (P)">
           <PracticeIcon /> Practice
         </button>
-        <button className={`tool ${p.libraryOpen ? "on" : ""}`} onClick={p.onToggleLibrary} title="Lick library (⌘B)">
+        <button className={`tool ${p.libraryOpen ? "on" : ""}`} onClick={p.onToggleLibrary} title="Licks: every saved lick as sheet music (⌘B)">
           <LibraryIcon /> Licks
         </button>
         <button className="tool icon-only" onClick={p.onSettings} title="Settings (⌘,)" aria-label="Settings">

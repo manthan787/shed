@@ -2089,14 +2089,20 @@ button.link.danger:hover {
 /* Ink: VexFlow writes fill and stroke as attributes, and some parts (stems,
    flags, ties) fall back to black in WebKit. CSS beats presentation
    attributes, so this colours everything it drew. */
-.sheet-score svg [fill]:not([fill="none"]) {
+.sheet-score svg [fill]:not([fill="none"]),
+.lick-sheet svg [fill]:not([fill="none"]) {
   fill: var(--text);
 }
-.sheet-score svg [stroke]:not([stroke="none"]) {
+.sheet-score svg [stroke]:not([stroke="none"]),
+.lick-sheet svg [stroke]:not([stroke="none"]) {
   stroke: var(--text);
 }
-.sheet-score svg text {
+.sheet-score svg text,
+.lick-sheet svg text {
   fill: var(--text);
+}
+.lick-sheet svg {
+  display: block;
 }
 .sheet-score .sn {
   cursor: pointer;
@@ -3144,4 +3150,131 @@ button.link.danger:hover {
 }
 .note-lengths .triplet {
   margin-left: 4px;
+}
+
+/* ---------- Licks page ---------- */
+
+.licks-page {
+  grid-column: 1 / -1;
+  overflow-y: auto;
+  min-height: 0;
+  background: var(--g0);
+}
+.licks-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 32px 32px 56px;
+}
+.licks-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+}
+.licks-head h1 {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  margin: 0 0 4px;
+}
+.licks-head p {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.licks-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.licks-filters .lib-search {
+  margin: 0;
+  flex: 1;
+  max-width: 380px;
+}
+.licks-filters .segmented {
+  width: 150px;
+  margin-left: auto;
+}
+.licks-group h2 {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+  margin: 22px 0 10px;
+}
+.licks-group h2 .count {
+  color: var(--text-faint);
+  font-weight: 500;
+}
+.lick-card {
+  background: var(--g1);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  padding: 14px 16px 6px;
+  margin-bottom: 12px;
+}
+.lick-card.on {
+  border-color: #3f7a52;
+}
+.lick-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.lick-card-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lick-card-title h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.lick-play {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  justify-content: center;
+  padding: 0;
+  background: var(--g3);
+  color: var(--text);
+}
+.lick-play:hover:not(:disabled) {
+  background: var(--accent);
+}
+.lick-play.playing {
+  background: var(--accent);
+}
+.lick-play svg {
+  width: 14px;
+  height: 14px;
+}
+.lick-card .lick-actions {
+  display: flex;
+  padding: 0;
+  opacity: 0.55;
+}
+.lick-card:hover .lick-actions,
+.lick-card:focus-within .lick-actions {
+  opacity: 1;
+}
+.lick-sheet {
+  margin: 4px -6px 0;
+  min-height: 60px;
+}
+.lick-sheet .sn.now [fill]:not([fill="none"]),
+.lick-sheet .sn.now text {
+  fill: var(--played);
+}
+.lick-sheet .sn.now [stroke]:not([stroke="none"]) {
+  stroke: var(--played);
 }

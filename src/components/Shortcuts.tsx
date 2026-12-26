@@ -53,7 +53,7 @@ const GROUPS: [string, [string, string][]][] = [
     ["⌘Z", "Undo a delete"],
     ["⌥ scroll", "Waveform height"],
     ["Scroll", "Move along the song"],
-    ["⌘B", "Show or hide the lick library"],
+    ["⌘B", "Licks: every saved lick as sheet music"],
     ["N", "Show or hide the lead sheet"],
     ["⌘O", "Open a file"],
     ["⌘L", "Import from a link"],
