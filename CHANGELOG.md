@@ -2,14 +2,20 @@
 
 ## Unreleased
 
-**Grid on the track**
-- **Grid** in the toolbar above the track divides the beats with faint lines, like the grid in a DAW: **1/4**, **1/8**, **1/8T**, **1/16** or **1/16T**. **Auto** (the default) adds 8ths and 16ths as you zoom in. The lines run through the waveform, the spectrogram and your takes, so you can see where each note lands, and dragging the cycle or a section snaps to them
-- The lead sheet's rhythm menu is now called **Quantize**, so it isn't confused with the track's grid
-
 **Google Drive sync, built in**
 - **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
 - Shed only asks for access to files it creates: it can't see anything else in your Drive
 - Turned on once the app ships with its Google sign-in client; until then the option stays hidden
+
+## v0.6.5: Mac menus, Settings and a grid on the track
+
+**Mac menus and Settings**
+- A real menu bar on the Mac: **Shed › Check for Updates…** and **Settings…** (⌘,), **File › Open Audio File…** (⌘O) and **Import from Link…** (⌘L), the usual Edit and Window menus, and **Help** with keyboard shortcuts, the website and a link to report an issue or idea
+- **Settings** gathers the app-wide options in one window: playing your MIDI keyboard through Shed, piano and metronome volume, what R records from, the latency allowance, the track's view and grid, the keyboard glow, and the lead sheet's instrument, eighths, quantize and bar 1. Open it with ⌘, or the gear in the toolbar
+
+**Grid on the track**
+- **Grid** in the toolbar above the track divides the beats with faint lines, like the grid in a DAW: **1/4**, **1/8**, **1/8T**, **1/16** or **1/16T**. **Auto** (the default) adds 8ths and 16ths as you zoom in. The lines run through the waveform, the spectrogram and your takes, so you can see where each note lands, and dragging the cycle or a section snaps to them
+- The lead sheet's rhythm menu is now called **Quantize**, so it isn't confused with the track's grid
 
 ## v0.6.4: Lead sheet rhythm grid
 
