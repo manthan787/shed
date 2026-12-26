@@ -39,6 +39,7 @@ import { SaveLickDialog, type LickDetails } from "./components/SaveLickDialog";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { ControlBar } from "./components/ControlBar";
 import { ImportDialog, type ImportResult } from "./components/ImportDialog";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { Inspector } from "./components/Inspector";
 import { KeyboardPanel } from "./components/KeyboardPanel";
 import { TYPING_KEYS } from "./components/Keyboard";
@@ -63,6 +64,8 @@ import { Shortcuts } from "./components/Shortcuts";
 
 const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "mp4", "wav", "aif", "aiff", "flac", "ogg", "oga", "opus", "caf", "alac"];
 const NO_KEYS: number[] = new Array(88).fill(0);
+/** The macOS app has a menu bar (Shed, File, Edit, Window, Help) that owns ⌘O, ⌘L, ⌘, and ⌘/. */
+const NATIVE_MENU = isTauri() && /Mac/.test(navigator.userAgent);
 
 const basename = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]+$/, "");
 
@@ -126,6 +129,21 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     }
   }, [update]);
 
+  // Menu bar commands (macOS).
+  const menuRef = useRef<(id: string) => void>(() => {});
+  useEffect(() => {
+    if (!NATIVE_MENU) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<string>("menu", (e) => menuRef.current(e.payload)).then((u) => (gone ? u() : (off = u))),
+    );
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
+
   /** The last delete, offered back for a few seconds (toast button or ⌘Z). */
   const [undo, setUndo] = useState<{ text: string; restore: () => void } | null>(null);
   useEffect(() => {
@@ -138,7 +156,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     const id = window.setTimeout(() => setNotice(null), 2600);
     return () => window.clearTimeout(id);
   }, [notice]);
-  const [dialog, setDialog] = useState<"help" | "import" | null>(null);
+  const [dialog, setDialog] = useState<"help" | "import" | "settings" | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   const [playing, setPlaying] = useState(false);
@@ -1367,8 +1385,11 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       const key = e.key.toLowerCase();
 
       if (e.metaKey) {
+        // On a Mac these are in the menu bar, which handles the keys.
+        if (NATIVE_MENU && (key === "o" || key === "l" || key === "," || key === "/")) return;
         if (key === "o") openFile();
         else if (key === "l") setDialog("import");
+        else if (key === ",") setDialog("settings");
         else if (key === "k") setTyping((t) => !t);
         else if (key === "b") setLibraryOpen((o) => !o);
         else if (key === "=" || key === "+") zoomBy(0.5);
@@ -1531,6 +1552,13 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       window.removeEventListener("keyup", onKeyUp);
     };
   }, [track, dialog, saving, toggleSheet, tapInfo, finishTaps, tap, grid.length, toggleMetronome, toggleRecord, zoomBy, zoomFit, zoomToCycle, view, duration, typing, typingOctave, togglePlay, seek, setLoopEdge, toggleLoop, addMarker, loopSection, openFile, markers, loop, loopEnabled, selectedMarker, deleteMarker, pressNote, releaseNote, clipActive, clip, deleteClip, undo, togglePractice]);
+  menuRef.current = (id) => {
+    if (id === "open") void openFile();
+    else if (id === "import") setDialog("import");
+    else if (id === "settings") setDialog("settings");
+    else if (id === "shortcuts") setDialog("help");
+    else if (id === "updates") void checkNow();
+  };
 
   // Leaving musical typing releases any notes still down.
   useEffect(() => {
@@ -1574,6 +1602,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         sheetOpen={settings.sheetOpen}
         onToggleSheet={toggleSheet}
         onHelp={() => setDialog("help")}
+        onSettings={() => setDialog("settings")}
         recording={recording}
         libraryOpen={libraryOpen}
         practiceOpen={practiceOpen}
@@ -1873,6 +1902,17 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       />
 
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {dialog === "settings" && (
+        <SettingsDialog
+          settings={settings}
+          onChange={(patch) => setSettings((st) => ({ ...st, ...patch }))}
+          version={version}
+          checking={checking}
+          onCheckUpdates={() => void checkNow()}
+          onShortcuts={() => setDialog("help")}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === "help" && <Shortcuts onClose={() => setDialog(null)} version={version} onCheckUpdates={() => void checkNow()} checking={checking} />}
       {update && !updateHidden && (
         <div className="update-card" role="status">

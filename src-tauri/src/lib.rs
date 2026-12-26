@@ -1,6 +1,8 @@
 mod drive;
 mod import;
 mod library;
+#[cfg(target_os = "macos")]
+mod menu;
 mod midi;
 mod tools;
 
@@ -394,6 +396,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             tools::init(app.handle());
+            #[cfg(target_os = "macos")]
+            menu::install(app)?;
             let engine = Engine::new().map(Arc::new).map_err(|e| e.to_string());
 
             let midi = Midi::default();

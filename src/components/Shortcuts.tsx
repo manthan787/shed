@@ -43,6 +43,7 @@ const GROUPS: [string, [string, string][]][] = [
     ["N", "Show or hide the lead sheet"],
     ["⌘O", "Open a file"],
     ["⌘L", "Import from a link"],
+    ["⌘,", "Settings"],
   ]],
 ];
 

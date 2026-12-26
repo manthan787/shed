@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { formatTime } from "../lib/time";
 import type { ClickSettings } from "../lib/metronome";
 import { MetronomeMenu } from "./MetronomeMenu";
-import { CycleIcon, FolderIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, SongsIcon, PracticeIcon, ToStartIcon } from "./Icons";
+import { CycleIcon, FolderIcon, GearIcon, LibraryIcon, LinkIcon, PauseIcon, PlayIcon, RecordIcon, MetronomeIcon, SheetIcon, SongsIcon, PracticeIcon, ToStartIcon } from "./Icons";
 
 interface Props {
   hasTrack: boolean;
@@ -45,6 +45,7 @@ interface Props {
   sheetOpen: boolean;
   onToggleSheet: () => void;
   onHelp: () => void;
+  onSettings: () => void;
 }
 
 function keyShift(semitones: number, cents: number) {
@@ -166,6 +167,9 @@ export function ControlBar(p: Props) {
         </button>
         <button className={`tool ${p.libraryOpen ? "on" : ""}`} onClick={p.onToggleLibrary} title="Lick library (⌘B)">
           <LibraryIcon /> Licks
+        </button>
+        <button className="tool icon-only" onClick={p.onSettings} title="Settings (⌘,)" aria-label="Settings">
+          <GearIcon />
         </button>
         <button className="tool icon-only" onClick={p.onHelp} title="Keyboard shortcuts (?)">
           ?
