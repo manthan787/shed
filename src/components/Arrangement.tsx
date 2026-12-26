@@ -69,6 +69,8 @@ interface Props {
   onAddMarker: () => void;
   /** The audio track as a waveform, or as a spectrogram laid out by pitch. */
   display: "wave" | "spectrum";
+  /** The recording is muted (the notes are playing solo). */
+  muted: boolean;
   /** How finely to divide the beats with grid lines (and snap). */
   division: GridDivision;
   /** Make a section from a range (a dragged span in the section strip, or the cycle). */
@@ -620,6 +622,16 @@ export function Arrangement(props: Props) {
       }
     }
     }
+    // Muted while the notes play solo: dim the recording and say so in its header.
+    if (props.muted) {
+      ctx.fillStyle = "rgba(18,19,22,0.55)";
+      ctx.fillRect(rx0, top, rx1 - rx0, rh - head);
+      ctx.font = `600 10.5px ${font}`;
+      const label = "Muted: notes playing solo";
+      const lw = ctx.measureText(label).width;
+      ctx.fillStyle = c.dim;
+      ctx.fillText(label, Math.min(rx1, w) - lw - 10, ry + head / 2 + 0.5);
+    }
     // Bars and beats over the waveform, so transients can be lined up.
     for (const l of lines) {
       ctx.fillStyle = overlay(l.a);
@@ -820,7 +832,7 @@ export function Arrangement(props: Props) {
       ctx.closePath();
       ctx.fill();
     }
-  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clips, props.selectedClip, props.clipActive, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment, props.display, props.division, spec, specCanvas, hoverY]);
+  }, [size, name, peaks, peaksPerSecond, duration, position, view, span, loop, loopEnabled, markers, props.selectedMarker, props.editingMarker, props.clips, props.selectedClip, props.clipActive, props.lickBoxes, props.rms, props.ampZoom, detail, tToX, sectionEnd, grid, props.selectedSegment, props.display, props.division, props.muted, spec, specCanvas, hoverY]);
 
   // ---------- Zoom / pan ----------
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, type StemmableNote } from "vexflow/bravura";
 import { engine, type TimedNote } from "../lib/engine";
+import { PauseIcon, PlayIcon } from "./Icons";
 import type { Grid } from "../lib/grid";
 import { buildScore, FEELS, RESOLUTIONS, toMusicXml, vexKey, type Feel, type NoteValue, type Resolution } from "../lib/notation";
 import { anchorGrid, beatsBetween, guessGrid } from "../lib/grid";
@@ -54,6 +55,10 @@ interface Props {
   findingBeat: boolean;
   onResize: (h: number) => void;
   onClose: () => void;
+  /** Play just the written notes on Shed's piano (recording muted); again to stop. */
+  onPlay: () => void;
+  /** The notes are playing solo right now. */
+  soloPlaying: boolean;
 }
 
 const LINE_H = 146;
@@ -375,6 +380,15 @@ export function SheetView(p: Props) {
     <section className="sheet-pane" style={{ height: p.height }} aria-label="Lead sheet">
       <div className="sheet-resize" onPointerDown={startResize} title="Drag to resize" />
       <header className="sheet-head">
+        <button
+          className={`tool sheet-play ${p.soloPlaying ? "on" : ""}`}
+          disabled={p.notes.length === 0}
+          onClick={p.onPlay}
+          title={p.soloPlaying ? "Stop" : "Play the notes on their own, without the recording"}
+          aria-label={p.soloPlaying ? "Stop playing the notes" : "Play the notes"}
+        >
+          {p.soloPlaying ? <PauseIcon /> : <PlayIcon />}
+        </button>
         <span className="sheet-title">{p.label ?? "Lead sheet"}</span>
         <div className="segmented sheet-feel" role="radiogroup" aria-label="Rhythm">
           {FEELS.map((f) => (

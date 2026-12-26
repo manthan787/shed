@@ -67,6 +67,7 @@ import { Shortcuts } from "./components/Shortcuts";
 
 const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "mp4", "wav", "aif", "aiff", "flac", "ogg", "oga", "opus", "caf", "alac"];
 const NO_KEYS: number[] = new Array(88).fill(0);
+type NotesMode = "off" | "with" | "solo";
 /** The macOS app has a menu bar (Shed, File, Edit, Window, Help) that owns ⌘O, ⌘L, ⌘, and ⌘/. */
 const NATIVE_MENU = isTauri() && /Mac/.test(navigator.userAgent);
 
@@ -218,7 +219,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const practiceOpen = panel === "practice";
   const togglePractice = useCallback(() => setPanel((cur) => (cur === "practice" ? null : "practice")), []);
   const [libraryLocation, setLibraryLocation] = useState("");
-  const [guideOn, setGuideOn] = useState(false);
+  /** Hear the take's or lick's notes on Shed's piano: with the recording, or solo (recording muted). */
+  const [notesMode, setNotesMode] = useState<NotesMode>("off");
+  const guideOn = notesMode !== "off";
   const [saving, setSaving] = useState<TimedNote[] | null>(null);
   const semitonesRef = useRef(0);
   const recorder = useRef<Recorder | null>(null);
@@ -459,7 +462,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       setUndo(null);
       setTrainerOn(false);
       setAmpZoom(1);
-      setGuideOn(false);
+      setNotesMode("off");
       setLoop(s.loop);
       setLoopEnabled(s.loopEnabled && !!s.loop);
       setSpeed(s.speed);
@@ -647,7 +650,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   // ---------- Engine sync & persistence ----------
   useEffect(() => void engine.setSpeed(speed), [speed]);
   useEffect(() => void engine.setPitch(semitones + cents / 100), [semitones, cents]);
-  useEffect(() => void engine.setVolume(volume), [volume]);
+  // Soloing the notes mutes the recording (the piano and click are mixed after it).
+  const soloNotes = notesMode === "solo" && !recording;
+  useEffect(() => void engine.setVolume(soloNotes ? 0 : volume), [volume, soloNotes]);
   useEffect(() => {
     if (track) engine.setLoop(loopEnabled && loop ? [loop.start, loop.end] : null);
   }, [track, loop, loopEnabled]);
@@ -911,6 +916,23 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     engine.setGuide(notes ? transposeNotes(notes, semitones) : null);
   }, [guideOn, recording, lickHere, take, semitones]);
 
+  /** Play the written notes alone (recording muted) from the sheet's first note; again to stop. */
+  const playSheet = useCallback(() => {
+    const notes = lickHere?.notes ?? take?.notes;
+    if (!track || !notes?.length) return;
+    if (playing && notesMode === "solo") {
+      engine.pause();
+      return;
+    }
+    setNotesMode("solo");
+    const first = Math.min(...notes.map((n) => n.start));
+    const end = Math.max(...notes.map((n) => n.end));
+    const pos = last.current.pos;
+    if (!playing && (pos < first - 0.3 || pos >= end)) seek(Math.max(0, first - 0.25));
+    if (!playing) void engine.play();
+  }, [track, lickHere, take, playing, notesMode, seek]);
+
+
   const lickBoxes = licks
     .filter((l) => track && l.song.path === track.path && l.id !== lickHere?.id)
     .map((l) => ({ id: l.id, title: l.title, region: l.region }));
@@ -975,7 +997,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     (l: Lick) => {
       if (!track || recordingRef.current) return;
       setSelectedLickId(null);
-      setGuideOn(false);
+      setNotesMode("off");
       setLoop(l.region);
       setLoopEnabled(true);
       const pad = Math.max(1, (l.region.end - l.region.start) * 0.4);
@@ -1682,7 +1704,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               selectedTake={selectedTake}
               selectedLick={lickHere}
               recording={recording}
-              guideOn={guideOn}
+              notesMode={notesMode}
               onSelectTake={(id) => {
                 setSelectedTake(id);
                 setSelectedLickId(null);
@@ -1695,7 +1717,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               onToggleFold={(id) => setSettings((st) => ({ ...st, folded: st.folded.includes(id) ? st.folded.filter((x) => x !== id) : [...st.folded, id] }))}
               width={settings.sidebarWidth}
               onResize={(sidebarWidth) => setSettings((st) => ({ ...st, sidebarWidth }))}
-              onToggleGuide={() => setGuideOn((g) => !g)}
+              onNotesMode={(m) => setNotesMode((cur) => (cur === m ? "off" : m))}
               onExportLick={exportLick}
               onCloseLick={() => setSelectedLickId(null)}
               tempoPanel={
@@ -1735,6 +1757,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onAddMarker={() => addMarker()}
                 display={settings.trackView ?? "wave"}
                 division={settings.trackGrid ?? "auto"}
+                muted={soloNotes}
                 onSectionFromRange={sectionFromRange}
                 onSectionClick={clickSection}
                 onLoopSection={loopSection}
@@ -1829,6 +1852,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   findingBeat={findingBeat}
                   suggesting={suggesting}
                   onResize={(sheetHeight) => setSettings((st) => ({ ...st, sheetHeight }))}
+                  onPlay={playSheet}
+                  soloPlaying={playing && notesMode === "solo"}
                   onClose={toggleSheet}
                 />
                 </Suspense>

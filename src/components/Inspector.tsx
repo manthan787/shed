@@ -28,14 +28,16 @@ interface Props {
   selectedTake: string | null;
   selectedLick: Lick | null;
   recording: boolean;
-  guideOn: boolean;
+  /** Hear the notes on Shed's piano with the recording, or solo with the recording muted. */
+  notesMode: "off" | "with" | "solo";
   onSelectTake: (id: string) => void;
   onSaveTake: () => void;
   onClearTakes: () => void;
   onDeleteTake: (id: string) => void;
   /** Scores for takes recorded over a lick (shown in the list). */
   assessments: Map<string, { lick: Lick; result: Assessment }>;
-  onToggleGuide: () => void;
+  /** Pick a mode; picking the current one turns it off. */
+  onNotesMode: (m: "with" | "solo") => void;
   onExportLick: (l: Lick) => void;
   onCloseLick: () => void;
   /** The Tempo section, rendered after Cycle. */
@@ -220,9 +222,9 @@ function NotesSection(p: Props) {
           {l.collection && <div className="insp-hint">{l.collection}</div>}
         </div>
         <div className="btn-row">
-          <button className={p.guideOn ? "on" : ""} onClick={p.onToggleGuide} title="Play the lick's notes with the record">
-            {p.guideOn ? "Notes on" : "Hear notes"}
-          </button>
+          <NotesButtons mode={p.notesMode} onMode={p.onNotesMode} what="lick" />
+        </div>
+        <div className="btn-row">
           <button onClick={() => p.onExportLick(l)}>Export MIDI</button>
         </div>
         <button className="link-btn" onClick={p.onCloseLick}>
@@ -263,9 +265,9 @@ function NotesSection(p: Props) {
             <button className="primary" onClick={p.onSaveTake} disabled={!p.selectedTake}>
               Save as lick
             </button>
-            <button className={p.guideOn ? "on" : ""} onClick={p.onToggleGuide} disabled={!p.selectedTake} title="Play the take's notes with the record">
-              {p.guideOn ? "Notes on" : "Hear notes"}
-            </button>
+          </div>
+          <div className="btn-row">
+            <NotesButtons mode={p.notesMode} onMode={p.onNotesMode} what="take" disabled={!p.selectedTake} />
           </div>
           <button className="link-btn" onClick={p.onClearTakes}>
             Clear takes
@@ -273,5 +275,19 @@ function NotesSection(p: Props) {
         </>
       )}
     </Section>
+  );
+}
+
+/** Hear a take's or lick's notes on Shed's piano: along with the recording, or solo. */
+function NotesButtons({ mode, onMode, what, disabled }: { mode: "off" | "with" | "solo"; onMode: (m: "with" | "solo") => void; what: string; disabled?: boolean }) {
+  return (
+    <>
+      <button className={mode === "with" ? "on" : ""} onClick={() => onMode("with")} disabled={disabled} title={`Play the ${what}'s notes on Shed's piano along with the recording`}>
+        Hear notes
+      </button>
+      <button className={mode === "solo" ? "on" : ""} onClick={() => onMode("solo")} disabled={disabled} title={`Play only the ${what}'s notes: the recording is muted`}>
+        Solo notes
+      </button>
+    </>
   );
 }
