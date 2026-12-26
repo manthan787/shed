@@ -761,15 +761,14 @@ export function SheetView(p: Props) {
         // One stop per note onset (a chord is one stop, its top note selected) and per rest.
         const tops = [...latest.current].sort((a, b) => a.start - b.start || b.pitch - a.pitch).filter((n, i, all) => i === 0 || Math.abs(n.start - all[i - 1].start) > 1e-3);
         type Stop = { t: number; note?: TimedNote; rest?: NoteValue };
-        const stops: Stop[] = [...tops.map((n) => ({ t: n.start, note: n })), ...restsDrawn.current.filter(({ v }) => !tops.some((n) => Math.abs(n.start - v.time) < 1e-3)).map(({ v }) => ({ t: v.time, rest: v }))]
+        const stops: Stop[] = [...tops.map((n) => ({ t: n.start, note: n })), ...restsDrawn.current.filter(({ v }) => !tops.some((n) => Math.abs(n.start - v.time) < 1e-3)).map(({ v }) => ({ t: snapTime(grid, v.time, 1 / 12, swingRatio), rest: v }))]
           .sort((a, b) => a.t - b.t)
           .filter((x, i, all) => i === 0 || Math.abs(x.t - all[i - 1].t) > 1e-3);
         const right = k === "ArrowRight";
         const at = sel && !justWrote ? sel.start : insertAt();
-        // On a picked note or a rest the caret is at, step from it; from a bare caret, the stop at it counts as next.
-        const onStop = (sel && !justWrote) || !!restAt(at);
-        const from = onStop ? (restAt(at)?.time ?? at) : at;
-        const next = right ? stops.find((x) => (onStop ? x.t > from + 1e-3 : x.t >= from - 1e-3)) : [...stops].reverse().find((x) => x.t < from - 1e-3);
+        // On a picked note or at a stop, step from it; from a caret between stops (inside a rest), the next one on.
+        const onStop = (sel && !justWrote) || stops.some((x) => Math.abs(x.t - at) < 1e-3);
+        const next = right ? stops.find((x) => (onStop ? x.t > at + 1e-3 : x.t >= at - 1e-3)) : [...stops].reverse().find((x) => x.t < at - 1e-3);
         if (next?.note) {
           pick(next.note);
         } else if (next?.rest) {
@@ -818,7 +817,10 @@ export function SheetView(p: Props) {
   /** Past the last bar the caret waits at its end (the next note adds a bar). */
   /** The rest the caret is on, boxed so it reads as the slot the next note fills. */
   const litRest = editing && !(sel && !justWrote) ? restAt(cursor) : undefined;
-  const litBar = litRest ? layout.find((b) => litRest.time >= b.start - 1e-3 && litRest.time < b.end - 1e-3) : undefined;
+  const litBar = litRest && cursor !== null ? layout.find((b) => cursor >= b.start - 1e-3 && cursor < b.end - 1e-3) : undefined;
+  /** The box covers just what the next note fills: from the caret, for the palette's length. */
+  const litFrom = litBar && cursor !== null ? xAt(litBar, cursor) : 0;
+  const litTo = litBar && cursor !== null ? xAt(litBar, Math.min(advance(grid, cursor, quarters, tSwing), litBar.end)) : 0;
   const caretX = cursorBar && cursor !== null ? (cursor >= cursorBar.end - 1e-3 ? cursorBar.x1 - 12 : xAt(cursorBar, cursor) - 5) : 0;
 
   // ---------- Follow playback ----------
@@ -1136,8 +1138,8 @@ export function SheetView(p: Props) {
                   ref={(el) => el?.scrollIntoView({ block: "nearest" })}
                   className="sheet-restsel"
                   style={{
-                    left: xAt(litBar, litRest.time) - 8,
-                    width: Math.max(24, xAt(litBar, Math.min(litRest.end, litBar.end)) - xAt(litBar, litRest.time)),
+                    left: litFrom - 8,
+                    width: Math.max(24, litTo - litFrom),
                     top: litBar.y - 8,
                     height: litBar.staves[litBar.staves.length - 1].top - litBar.y + 56,
                   }}
