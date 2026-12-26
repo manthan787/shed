@@ -158,18 +158,16 @@ export function SheetView(p: Props) {
   const clef = score.staves[0].clef;
 
   // ---------- Engrave ----------
-  useEffect(() => {
-    const host = body.current?.querySelector<HTMLDivElement>(".sheet-score");
-    if (!host || !ready || width === 0) return;
+  /** Draw the score into `host` at `width`; the on-screen copy also records its notes for editing and playback. */
+  const engrave = (host: HTMLDivElement, width: number, print: boolean): BarLayout[] => {
     host.querySelector("svg")?.remove();
-    drawn.current = [];
-    restsDrawn.current = [];
-    const bars: BarLayout[] = [];
-    lit.current = null;
-    if (sheet.measures.length === 0) {
-      setLayout([]);
-      return;
+    if (!print) {
+      drawn.current = [];
+      restsDrawn.current = [];
+      lit.current = null;
     }
+    const bars: BarLayout[] = [];
+    if (sheet.measures.length === 0) return bars;
 
     const grand = score.staves.length > 1;
     const lineH = grand ? LINE_H + STAFF_GAP : LINE_H;
@@ -178,7 +176,7 @@ export function SheetView(p: Props) {
     const renderer = new Renderer(host, Renderer.Backends.SVG);
     renderer.resize(width, lines * lineH + CHORD_ROOM);
     const ctx = renderer.getContext();
-    const ink = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#ecedf0";
+    const ink = print ? "#000" : getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#ecedf0";
     ctx.setFillStyle(ink);
     ctx.setStrokeStyle(ink);
 
@@ -352,7 +350,9 @@ export function SheetView(p: Props) {
             }
             if (v.tieNext && v.pitches) pending.set(key, { note, line, n: v.pitches.length });
             const el = note.getSVGElement();
-            if (el && v.pitches) {
+            if (print) {
+              // The printed copy isn't interactive.
+            } else if (el && v.pitches) {
               el.setAttribute("data-t", String(v.time));
               el.classList.add("sn");
               drawn.current.push({ el, v });
@@ -371,8 +371,32 @@ export function SheetView(p: Props) {
     }
     // One chord baseline per line, just above its highest note.
     for (const b of bars) b.chordY = Math.min(...bars.filter((x) => x.line === b.line).map((x) => x.top)) - 26;
-    setLayout(bars);
+    return bars;
+  };
+  useEffect(() => {
+    const host = body.current?.querySelector<HTMLDivElement>(".sheet-score");
+    if (!host || !ready || width === 0) return;
+    setLayout(engrave(host, width, false));
   }, [score, sheet, width, ready, fifths, minor]);
+  // A copy at the page's width, for printing (the screen copy is as wide as the pane).
+  useEffect(() => {
+    const host = body.current?.querySelector<HTMLDivElement>(".sheet-print-score");
+    if (!host || !ready) return;
+    const bars = engrave(host, PRINT_WIDTH, true);
+    const svg = host.querySelector("svg");
+    if (!svg) return;
+    for (const c of p.chords) {
+      const bar = bars.find((b) => c.time >= b.start - 1e-3 && c.time < b.end - 1e-3);
+      if (!bar) continue;
+      const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      t.setAttribute("x", String(xAt(bar, c.time)));
+      t.setAttribute("y", String((bar.chordY ?? bar.y - 26) + 16));
+      t.setAttribute("fill", "#000");
+      t.setAttribute("style", "font: 600 15px -apple-system, 'Segoe UI', sans-serif");
+      t.textContent = inst.semitones ? transposeChord(c.name, inst.semitones, fifths > 0) : c.name;
+      svg.appendChild(t);
+    }
+  }, [score, sheet, ready, fifths, minor, p.chords, inst.semitones]);
 
   // ---------- Chord symbols ----------
   const shown = useMemo(
@@ -1150,7 +1174,8 @@ export function SheetView(p: Props) {
                 </button>
               </p>
             )}
-            <div className={`sheet-score ${editing ? "editing" : ""}`} style={{ "--print-zoom": Math.min(1, PRINT_WIDTH / Math.max(1, width)) } as React.CSSProperties} onClick={editing ? editClick : undefined} onDoubleClick={editing ? (e) => !e.shiftKey && writeAtClick(e, false) : undefined}>
+            <div className="sheet-print-score" aria-hidden />
+            <div className={`sheet-score ${editing ? "editing" : ""}`} onClick={editing ? editClick : undefined} onDoubleClick={editing ? (e) => !e.shiftKey && writeAtClick(e, false) : undefined}>
               {cursorBar && cursor !== null && (
                 <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} className="sheet-cursor" style={{ left: caretX, top: cursorBar.y - 10, height: cursorBar.staves[cursorBar.staves.length - 1].top - cursorBar.y + 60 }} />
               )}
