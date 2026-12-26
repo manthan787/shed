@@ -576,7 +576,8 @@ export function SheetView(p: Props) {
   const pickRest = (v: NoteValue) => {
     setJustWrote(false);
     setSel(null);
-    setCursor(v.time);
+    // The sheet's times are straight; in swing an offbeat rest is filled on the swung "and".
+    setCursor(snapTime(grid, v.time, 1 / 12, swingRatio));
     // An empty bar's whole rest keeps the length you were writing in.
     if (v.duration === "w") return;
     const q = v.triplet ? (v.quarters * 3) / 2 : v.quarters;
@@ -815,6 +816,9 @@ export function SheetView(p: Props) {
   const lastBar = layout[layout.length - 1];
   const cursorBar = caretShown ? (layout.find((b) => cursor! >= b.start - 1e-3 && cursor! < b.end - 1e-3) ?? (lastBar && cursor! >= lastBar.end - 1e-3 ? lastBar : null)) : null;
   /** Past the last bar the caret waits at its end (the next note adds a bar). */
+  /** The rest the caret is on, boxed so it reads as the slot the next note fills. */
+  const litRest = editing && !(sel && !justWrote) ? restAt(cursor) : undefined;
+  const litBar = litRest ? layout.find((b) => litRest.time >= b.start - 1e-3 && litRest.time < b.end - 1e-3) : undefined;
   const caretX = cursorBar && cursor !== null ? (cursor >= cursorBar.end - 1e-3 ? cursorBar.x1 - 12 : xAt(cursorBar, cursor) - 5) : 0;
 
   // ---------- Follow playback ----------
@@ -1126,6 +1130,18 @@ export function SheetView(p: Props) {
             <div className={`sheet-score ${editing ? "editing" : ""}`} onClick={editing ? editClick : undefined}>
               {cursorBar && cursor !== null && (
                 <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} className="sheet-cursor" style={{ left: caretX, top: cursorBar.y - 10, height: cursorBar.staves[cursorBar.staves.length - 1].top - cursorBar.y + 60 }} />
+              )}
+              {litRest && litBar && (
+                <div
+                  ref={(el) => el?.scrollIntoView({ block: "nearest" })}
+                  className="sheet-restsel"
+                  style={{
+                    left: xAt(litBar, litRest.time) - 8,
+                    width: Math.max(24, xAt(litBar, Math.min(litRest.end, litBar.end)) - xAt(litBar, litRest.time)),
+                    top: litBar.y - 8,
+                    height: litBar.staves[litBar.staves.length - 1].top - litBar.y + 56,
+                  }}
+                />
               )}
               <div className="sheet-chords">
                 {layout.map((b, i) => (
