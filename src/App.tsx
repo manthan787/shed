@@ -871,6 +871,15 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     : lickHere
       ? { id: lickHere.id, kind: "lick", label: lickHere.title, notes: lickHere.notes, region: lickHere.region }
       : (takeClips.find((k) => k.id === take?.id) ?? null);
+  // Bar 1 of the lead sheet: a lick's cycle, or the cycle the take was played over.
+  const sheetAnchor = (() => {
+    if (!clip || clip.notes.length === 0) return null;
+    if (clip.kind === "lick" && clip.region) return clip.region.start;
+    if (!loop) return null;
+    const first = Math.min(...clip.notes.map((n) => n.start));
+    const last = Math.max(...clip.notes.map((n) => n.end));
+    return first < loop.end && last > loop.start ? loop.start : null;
+  })();
   // Every take is on the track; a lick or a recording in progress joins them on top.
   const clips: MidiClip[] = clip && clip.kind !== "take" ? [...takeClips, clip] : takeClips;
   void liveTick;
@@ -1745,6 +1754,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   label={clip?.label ?? null}
                   notes={clip?.notes ?? []}
                   grid={grid}
+                  anchor={sheetAnchor}
+                  bars={settings.sheetBars ?? "cycle"}
+                  onBars={(sheetBars) => setSettings((st) => ({ ...st, sheetBars }))}
                   duration={duration}
                   position={position}
                   playing={playing}

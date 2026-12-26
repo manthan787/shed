@@ -283,3 +283,21 @@ export function guessGrid(notes: { start: number }[]): Grid {
   const start = on[0] - first > u * 0.8 ? first + u : first;
   return [{ id: "guess", start: Math.min(start, on[0]), bpm: Math.round((60 / p) * 100) / 100, ...DEFAULT_SIG }];
 }
+
+/**
+ * The grid re-barred for writing out a passage: bar 1 starts on the beat
+ * nearest `anchor` (a cycle's start), keeping the song's tempo and beat. The
+ * song's own bar lines can fall anywhere relative to a lick (an intro, a
+ * pickup bar), so the lick's first beat would read as beat 3. Notes before
+ * the anchor get whole bars in front of it. Unchanged when `anchor` is
+ * outside the grid.
+ */
+export function anchorGrid(g: Grid, anchor: number, firstNote: number, duration: number): Grid {
+  const b = nearestBeat(g, anchor, duration);
+  if (!b) return g;
+  const i = segmentIndexAt(g, b.time);
+  const s = g[i];
+  const bar = period(s) * s.beats;
+  const back = firstNote < b.time - EPS ? Math.ceil((b.time - firstNote) / bar - EPS) : 0;
+  return [{ ...s, id: `${s.id}-anchor`, start: b.time - back * bar }, ...g.slice(i + 1)];
+}

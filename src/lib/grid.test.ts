@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  anchorGrid,
   beatsBetween,
   fitTaps,
   guessGrid,
@@ -98,5 +99,35 @@ describe("guessGrid", () => {
 
   it("needs a few notes", () => {
     expect(guessGrid([{ start: 1 }, { start: 2 }])).toEqual([]);
+  });
+});
+
+describe("anchorGrid", () => {
+  // 120 BPM 4/4 from 1 s: beats every 0.5 s, bars every 2 s.
+  const g: Grid = [seg(1, 120)];
+
+  it("starts bar 1 on the cycle's start, keeping the beat", () => {
+    // 4.0 s is beat 3 of the song's bar 2; the lick starts there.
+    const a = anchorGrid(g, 4.02, 4.05, 60);
+    expect(a).toHaveLength(1);
+    expect(a[0].start).toBeCloseTo(4);
+    expect(a[0].bpm).toBe(120);
+    expect(positionAt(a, 4.0, 60)).toMatchObject({ bar: 1, beat: 1 });
+    expect(positionAt(a, 4.5, 60)).toMatchObject({ bar: 1, beat: 2 });
+  });
+
+  it("puts whole bars in front for notes before the cycle", () => {
+    const a = anchorGrid(g, 4, 3.4, 60);
+    expect(a[0].start).toBeCloseTo(2);
+    expect(positionAt(a, 4, 60)).toMatchObject({ bar: 2, beat: 1 });
+  });
+
+  it("keeps later tempo changes and drops earlier ones", () => {
+    const a = anchorGrid([seg(0, 100), seg(1, 120), seg(20, 90)], 4, 4, 60);
+    expect(a.map((s) => s.start)).toEqual([4, 20]);
+  });
+
+  it("leaves the grid alone outside it", () => {
+    expect(anchorGrid(g, 0.2, 0.2, 60)).toBe(g);
   });
 });

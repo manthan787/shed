@@ -3,7 +3,7 @@ import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave,
 import { engine, type TimedNote } from "../lib/engine";
 import type { Grid } from "../lib/grid";
 import { buildScore, FEELS, toMusicXml, vexKey, type Feel, type NoteValue } from "../lib/notation";
-import { beatsBetween, guessGrid } from "../lib/grid";
+import { anchorGrid, beatsBetween, guessGrid } from "../lib/grid";
 import { chordSpans } from "../lib/harmony";
 import { hasVoicings, tidyChord, transposeChord, type ChordSymbol } from "../lib/harmony";
 import { detectKey, instrument, INSTRUMENTS, keyName, transposeFifths, vexKeySpec } from "../lib/keys";
@@ -17,6 +17,10 @@ interface Props {
   label: string | null;
   notes: TimedNote[];
   grid: Grid;
+  /** Start of the cycle over these notes: bar 1 starts there (unless bars follow the song). */
+  anchor: number | null;
+  bars: "cycle" | "song";
+  onBars: (b: "cycle" | "song") => void;
   duration: number;
   position: number;
   playing: boolean;
@@ -88,7 +92,13 @@ export function SheetView(p: Props) {
 
   // Without a tempo, bars come from the take's own pulse until one is set.
   const guessed = p.grid.length === 0;
-  const grid = useMemo(() => (p.grid.length ? p.grid : guessGrid(p.notes)), [p.grid, p.notes]);
+  // A lick read from the cycle's start: its first beat is beat 1, whatever the song's bars say.
+  const anchored = !guessed && p.bars === "cycle" && p.anchor !== null && p.notes.length > 0;
+  const grid = useMemo(() => {
+    if (!p.grid.length) return guessGrid(p.notes);
+    if (!anchored) return p.grid;
+    return anchorGrid(p.grid, p.anchor!, Math.min(...p.notes.map((n) => n.start)), p.duration);
+  }, [p.grid, p.notes, anchored, p.anchor, p.duration]);
   const inst = instrument(p.instrument);
   const voicings = useMemo(() => hasVoicings(p.notes), [p.notes]);
   const [chordMenu, setChordMenu] = useState(false);
@@ -427,6 +437,15 @@ export function SheetView(p: Props) {
             </div>
           )}
         </div>
+        {!guessed && p.anchor !== null && (
+          <label className="sheet-select" title="Where bar 1 goes: at the start of the cycle, or wherever the song's bars fall">
+            <span>Bars</span>
+            <select value={p.bars} onChange={(e) => p.onBars(e.target.value as Props["bars"])}>
+              <option value="cycle">From cycle</option>
+              <option value="song">Song’s bars</option>
+            </select>
+          </label>
+        )}
         {!inst.semitones && (
           <label className="sheet-select" title="One staff, or two for a piano part (right and left hand)">
             <span>Staff</span>
