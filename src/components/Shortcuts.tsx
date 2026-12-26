@@ -61,7 +61,7 @@ const GROUPS: [string, [string, string][]][] = [
   ]],
 ];
 
-export function Shortcuts({ onClose, version, onCheckUpdates, checking }: { onClose: () => void; version: string; onCheckUpdates: () => void; checking: boolean }) {
+export function Shortcuts({ onClose, version, onCheckUpdates, checking, onWhatsNew }: { onClose: () => void; version: string; onCheckUpdates: () => void; checking: boolean; onWhatsNew: () => void }) {
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog shortcuts" role="dialog" aria-labelledby="sc-title">
@@ -83,6 +83,7 @@ export function Shortcuts({ onClose, version, onCheckUpdates, checking }: { onCl
         </div>
         <footer className="dialog-actions">
           <span className="sc-version">Shed {version}</span>
+          <button onClick={onWhatsNew}>What’s new</button>
           <button onClick={onCheckUpdates} disabled={checking}>
             {checking ? "Checking…" : "Check for updates"}
           </button>

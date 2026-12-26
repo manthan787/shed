@@ -28,6 +28,8 @@ import { DriveSetup } from "./components/DriveSetup";
 import { takesFromHeard } from "./lib/licks";
 import { clickTimes, defaultClick } from "./lib/metronome";
 import { appVersion, checkForUpdate, type AvailableUpdate } from "./lib/updates";
+import { changesSince, compareVersions, RELEASES, type Release } from "./lib/changelog";
+import { WhatsNew } from "./components/WhatsNew";
 import { chordsFromChroma, chordsFromNotes, replaceChords, transposeChord, type ChordSymbol } from "./lib/harmony";
 import { nameChord } from "./lib/chords";
 import { PracticePanel } from "./components/PracticePanel";
@@ -71,6 +73,10 @@ const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "mp4", "wav", "aif", "aiff", "fla
 const NO_KEYS: number[] = new Array(88).fill(0);
 type NotesMode = "off" | "with" | "solo";
 
+/** Shed had been used before this launch (settings or songs saved), read before anything is written. */
+const usedBefore = typeof localStorage !== "undefined" && (localStorage.getItem("shed:settings") !== null || localStorage.getItem("shed:songs") !== null);
+const SEEN_VERSION = "shed:seenVersion";
+
 const basename = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]+$/, "");
 
 /** Dev-only: initial UI state for browser previews (see main.tsx). */
@@ -98,8 +104,22 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [updateProgress, setUpdateProgress] = useState<number | null | undefined>(undefined);
   const [checking, setChecking] = useState(false);
   const [version, setVersion] = useState("");
+  /** Release notes to show: after an update (what changed since the last version you ran), or for one on offer. */
+  const [whatsNew, setWhatsNew] = useState<{ heading: string; releases: Release[]; offer?: boolean } | null>(null);
   useEffect(() => {
-    void appVersion().then(setVersion);
+    void appVersion().then((v) => {
+      setVersion(v);
+      // In the browser preview, act as the newest version in the changelog.
+      const current = v === "dev" ? RELEASES[0]?.version : v;
+      if (!current) return;
+      const seen = localStorage.getItem(SEEN_VERSION);
+      localStorage.setItem(SEEN_VERSION, current);
+      // Updated: everything since the version last run. Copies from before this existed: just this version. New installs: nothing.
+      const since = seen ?? (usedBefore ? RELEASES[1]?.version : null);
+      if (!since || compareVersions(current, since) <= 0) return;
+      const releases = changesSince(since, current);
+      if (releases.length) setWhatsNew({ heading: `What’s new in Shed ${current}`, releases });
+    });
     const run = () => void checkForUpdate().then((u) => u && setUpdate(u)).catch(() => {});
     const first = window.setTimeout(run, 4000);
     const every = window.setInterval(run, 6 * 3600 * 1000);
@@ -2089,7 +2109,38 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === "help" && <Shortcuts onClose={() => setDialog(null)} version={version} onCheckUpdates={() => void checkNow()} checking={checking} />}
+      {dialog === "help" && (
+        <Shortcuts
+          onClose={() => setDialog(null)}
+          version={version}
+          onCheckUpdates={() => void checkNow()}
+          checking={checking}
+          onWhatsNew={() => {
+            setDialog(null);
+            setWhatsNew({ heading: "What’s new", releases: RELEASES.slice(0, 5) });
+          }}
+        />
+      )}
+      {whatsNew && (
+        <WhatsNew
+          heading={whatsNew.heading}
+          releases={whatsNew.releases}
+          onClose={() => setWhatsNew(null)}
+          action={
+            whatsNew.offer && update && updateProgress === undefined ? (
+              <button
+                onClick={() => {
+                  setWhatsNew(null);
+                  void installUpdate();
+                }}
+                disabled={recording}
+              >
+                Update and restart
+              </button>
+            ) : undefined
+          }
+        />
+      )}
       {update && !updateHidden && (
         <div className="update-card" role="status">
           <div>
@@ -2105,6 +2156,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
             </span>
           </div>
           <div className="update-actions">
+            {updateProgress === undefined && update.notes.trim() && (
+              <button onClick={() => setWhatsNew({ heading: `What’s new in Shed ${update.version}`, releases: [{ version: update.version, title: "", body: update.notes }], offer: true })}>What’s new</button>
+            )}
             {updateProgress === undefined && <button onClick={() => setUpdateHidden(true)}>Later</button>}
             <button className="primary" onClick={() => void installUpdate()} disabled={updateProgress !== undefined || recording}>
               {recording ? "Stop recording first" : "Update and restart"}

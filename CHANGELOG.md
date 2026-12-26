@@ -9,6 +9,9 @@
 
 ## v0.6.6: Write on the lead sheet, a Licks page, and proper printing
 
+**What's new**
+- After an update, Shed shows what changed since the version you had. The update notice has a **What's new** button too, and the shortcuts window (?) can show it any time
+
 **Licks page**
 - **Licks** (⌘B) now opens a page with every saved lick from every recording, drawn as sheet music with its song's tempo, key and chords.
 - Play a lick to loop its slice of the recording (Shed loads the recording if needed); the sounding note lights up. 50/75/100% speed on the page.

@@ -3274,3 +3274,69 @@ button.link.danger:hover {
 .lick-sheet .sn.now [stroke]:not([stroke="none"]) {
   stroke: var(--played);
 }
+
+/* ---------- What's new ---------- */
+
+.dialog.whats-new {
+  width: min(640px, 92vw);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wn-body {
+  overflow-y: auto;
+  min-height: 0;
+  margin: 0 -20px;
+  padding: 0 20px;
+  line-height: 1.5;
+}
+.wn-body section + section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.wn-body h3 {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.wn-body h3 span {
+  color: var(--text);
+  font-size: 16px;
+}
+.wn-body h4 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.wn-body ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.wn-body li {
+  margin: 3px 0;
+  color: var(--text-dim);
+}
+.wn-body li strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.wn-body p {
+  color: var(--text-dim);
+  margin: 8px 0;
+}
+.wn-body code {
+  font-size: 12px;
+  background: var(--g1);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.dialog.whats-new .dialog-actions {
+  border-top: 1px solid var(--line-soft);
+  margin: 12px -20px 0;
+  padding: 12px 20px 0;
+}
