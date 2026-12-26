@@ -879,7 +879,7 @@ export function SheetView(p: Props) {
           <div className="note-lengths" role="radiogroup" aria-label="Note length">
             {LENGTHS.map((l) => (
               <button key={l.id} role="radio" aria-checked={len === l.id} className={len === l.id ? "on" : ""} onClick={() => setLen(l.id)} title={`${l.label} (${l.key})`}>
-                <span className="glyph">{GLYPHS[l.id]}</span>
+                <span className={`glyph ${l.id === "w" ? "" : "stem"}`}>{GLYPHS[l.id]}</span>
               </button>
             ))}
             <button role="checkbox" aria-checked={dotted} className={dotted ? "on" : ""} onClick={() => setDotted((d) => !d)} title="Dotted (.)">
@@ -894,7 +894,7 @@ export function SheetView(p: Props) {
                 onClick={() => accidental(a)}
                 title={`${a === 1 ? "Sharp" : a === -1 ? "Flat" : "Natural"}: on the selected note, or the next one you write`}
               >
-                <span className="glyph acc">{a === 1 ? "\uE262" : a === -1 ? "\uE260" : "\uE261"}</span>
+                <span className={`glyph acc ${a === -1 ? "flat" : ""}`}>{a === 1 ? "\uE262" : a === -1 ? "\uE260" : "\uE261"}</span>
               </button>
             ))}
           </div>

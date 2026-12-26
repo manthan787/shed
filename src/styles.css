@@ -3062,3 +3062,20 @@ button.link.danger:hover {
 .sheet-tools .insp-hint {
   flex: 1 1 220px;
 }
+/* Palette glyphs centred in their buttons. SMuFL glyphs sit on the notehead's
+   baseline, so a zero-height line puts the notehead mid-button; stemmed notes
+   drop by half their stem so the whole glyph is centred. */
+.note-lengths button {
+  justify-content: center;
+}
+.note-lengths .glyph,
+.note-lengths .glyph.acc {
+  line-height: 0;
+  transform: none;
+}
+.note-lengths .glyph.stem {
+  transform: translateY(9px);
+}
+.note-lengths .glyph.acc.flat {
+  transform: translateY(3px);
+}
