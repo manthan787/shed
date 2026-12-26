@@ -26,6 +26,9 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      verovio:
+        specifier: ^6.5.0
+        version: 6.5.0
       vexflow:
         specifier: 5.12.0
         version: 5.12.0
@@ -612,6 +615,10 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
+  verovio@6.5.0:
+    resolution: {integrity: sha512-/VvGX1tcPP4Z5DRauD8dwHipvDb7ejJ5L+IP5Ph23yDldY66PyclJ95nVtGFTNI9tLnHiP7IdRrAG6/uQyNR6w==}
+    engines: {node: '>= 14.18.0'}
+
   vexflow@5.12.0:
     resolution: {integrity: sha512-TXcO7CSCoWMyZqeK0dNZszCNcKGdQw+/kQo++hJAt+TBi1QblYO4nsDdeF9PX+tAbaGUFVOrlQZd/w4Zdc2fIQ==}
 
@@ -1094,6 +1101,8 @@ snapshots:
       '@typescript/typescript-win32-x64': 7.1.2
 
   undici-types@8.9.0: {}
+
+  verovio@6.5.0: {}
 
   vexflow@5.12.0:
     dependencies:

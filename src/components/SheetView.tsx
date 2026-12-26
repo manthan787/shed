@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { drawChordText, engraveScore, fontsReady, timeAt, xAt, type BarLayout } from "../lib/engrave";
+import { engraveScore, fontsReady, timeAt, xAt, type BarLayout } from "../lib/engrave";
 import { engine, type TimedNote } from "../lib/engine";
 import { DockBottomIcon, DockRightIcon, PauseIcon, PencilIcon, PlayIcon } from "./Icons";
 import { menuOwnsUndo } from "../lib/platform";
+import { engravePages } from "../lib/pages";
 import type { Grid } from "../lib/grid";
 import { buildScore, FEELS, RESOLUTIONS, spell, toMusicXml, type Feel, type NoteValue, type Resolution } from "../lib/notation";
 import { anchorGrid, beatsBetween, guessGrid, segmentIndexAt } from "../lib/grid";
@@ -147,45 +148,55 @@ export function SheetView(p: Props) {
 
   // ---------- Engrave ----------
   /** Draw the score into `host` at `width`; the on-screen copy also records its notes for editing and playback. */
-  const engrave = (host: HTMLDivElement, width: number, print: boolean): BarLayout[] => {
-    if (!print) {
-      drawn.current = [];
-      restsDrawn.current = [];
-      lit.current = null;
-    }
-    const ink = print ? "#000" : getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#ecedf0";
-    return engraveScore(host, {
-      score,
-      width,
-      fifths,
-      minor,
-      ink,
-      onValue: print
-        ? undefined
-        : (el, v, vi) => {
-            if (v.pitches) {
-              el.setAttribute("data-t", String(v.time));
-              el.classList.add("sn");
-              drawn.current.push({ el, v });
-            } else if (vi === 0) {
-              el.classList.add("sr");
-              restsDrawn.current.push({ el, v });
-            }
-          },
-    });
-  };
   useEffect(() => {
     const host = body.current?.querySelector<HTMLDivElement>(".sheet-score");
     if (!host || !ready || width === 0) return;
-    setLayout(engrave(host, width, false));
+    drawn.current = [];
+    restsDrawn.current = [];
+    lit.current = null;
+    const ink = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#ecedf0";
+    setLayout(
+      engraveScore(host, {
+        score,
+        width,
+        fifths,
+        minor,
+        ink,
+        onValue: (el, v, vi) => {
+          if (v.pitches) {
+            el.setAttribute("data-t", String(v.time));
+            el.classList.add("sn");
+            drawn.current.push({ el, v });
+          } else if (vi === 0) {
+            el.classList.add("sr");
+            restsDrawn.current.push({ el, v });
+          }
+        },
+      }),
+    );
   }, [score, sheet, width, ready, fifths, minor]);
-  // A copy at the page's width, for printing (the screen copy is as wide as the pane).
-  useEffect(() => {
-    const host = body.current?.querySelector<HTMLDivElement>(".sheet-print-score");
-    if (!host || !ready) return;
-    const bars = engrave(host, PRINT_WIDTH, true);
-    drawChordText(host, bars, p.chords.map((c) => ({ time: c.time, name: inst.semitones ? transposeChord(c.name, inst.semitones, fifths > 0) : c.name })), "#000");
-  }, [score, sheet, ready, fifths, minor, p.chords, inst.semitones]);
+
+  // ---------- Print: the MusicXML laid out on pages (Verovio) ----------
+  const [printPages, setPrintPages] = useState<string[]>([]);
+  const [printing, setPrinting] = useState(false);
+  const sheetXml = () => {
+    const title = inst.semitones ? `${p.title} (${inst.id.startsWith("Bb") ? "B♭" : inst.id.startsWith("Eb") ? "E♭" : inst.id})` : p.title;
+    const xml = toMusicXml(score, title, clef, { chords: p.chords.map((c) => ({ time: c.time, name: inst.semitones ? transposeChord(c.name, inst.semitones, fifths > 0) : c.name })), fifths, minor, semitones: inst.semitones, partName: inst.semitones ? inst.label : undefined });
+    return { title, xml };
+  };
+  const print = async () => {
+    setPrinting(true);
+    try {
+      setPrintPages(await engravePages(sheetXml().xml));
+      // Let the pages land in the document before the print dialog snapshots it.
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await engine.print();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   // ---------- Chord symbols ----------
   const shown = useMemo(
@@ -846,15 +857,15 @@ export function SheetView(p: Props) {
             ))}
           </select>
         </label>
-        <button className="tool" disabled={sheet.measures.length === 0} onClick={() => void engine.print()} title="Print, or save as PDF from the print dialog">
-          Print
+        <button className="tool" disabled={sheet.measures.length === 0 || printing} onClick={() => void print()} title="Print, or save as PDF from the print dialog">
+          {printing ? "Preparing…" : "Print"}
         </button>
         <button
           className="tool"
           disabled={sheet.measures.length === 0}
           onClick={() => {
-            const title = inst.semitones ? `${p.title} (${inst.id.startsWith("Bb") ? "B♭" : inst.id.startsWith("Eb") ? "E♭" : inst.id})` : p.title;
-            p.onExport(toMusicXml(score, title, clef, { chords: p.chords.map((c) => ({ time: c.time, name: inst.semitones ? transposeChord(c.name, inst.semitones, fifths > 0) : c.name })), fifths, minor, semitones: inst.semitones, partName: inst.semitones ? inst.label : undefined }), title);
+            const { title, xml } = sheetXml();
+            p.onExport(xml, title);
           }}
           title="Export as MusicXML, to open in MuseScore, Sibelius, Dorico or Finale"
         >
@@ -949,10 +960,11 @@ export function SheetView(p: Props) {
           </div>
         ) : (
           <>
-            <h1 className="sheet-print-title">
-              {p.title}
-              {inst.semitones ? <small> {inst.label}</small> : null}
-            </h1>
+            <div className="sheet-print-pages" aria-hidden>
+              {printPages.map((svg, i) => (
+                <div key={i} className="print-page" dangerouslySetInnerHTML={{ __html: svg }} />
+              ))}
+            </div>
             {guessed && (
               <p className="sheet-guess">
                 <span>
@@ -963,7 +975,6 @@ export function SheetView(p: Props) {
                 </button>
               </p>
             )}
-            <div className="sheet-print-score" aria-hidden />
             <div className={`sheet-score ${editing ? "editing" : ""}`} onClick={editing ? editClick : undefined} onDoubleClick={editing ? (e) => !e.shiftKey && writeAtClick(e, false) : undefined}>
               {cursorBar && cursor !== null && (
                 <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} className="sheet-cursor" style={{ left: caretX, top: cursorBar.y - 10, height: cursorBar.staves[cursorBar.staves.length - 1].top - cursorBar.y + 60 }} />
@@ -1034,9 +1045,6 @@ export function SheetView(p: Props) {
     </section>
   );
 }
-
-/** The printable width of a page (A4 or Letter, less the print margins), in CSS pixels. */
-const PRINT_WIDTH = 680;
 
 const b0 = (b: BarLayout) => b.chordY ?? b.y - 26;
 

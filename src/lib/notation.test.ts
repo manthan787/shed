@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildScore, buildSheet, measureSwing, spell, splitHands, toMusicXml, vexKey, type NoteValue } from "./notation";
+import { beamsOf, buildScore, buildSheet, measureSwing, spell, splitHands, toMusicXml, vexKey, type NoteValue } from "./notation";
 import type { Grid } from "./grid";
 
 // 4/4 at 120 BPM from 0 s: a beat is 0.5 s, a bar 2 s.
@@ -214,5 +214,22 @@ describe("rhythm found from the notes", () => {
   it("doesn't call a slightly late downbeat a 16th", () => {
     const m = buildSheet([at(0.04, 0.9), at(1.03, 0.9)], g, 10, "straight8").measures[0];
     expect(rhythm(m.values)).toBe("q q rh");
+  });
+});
+
+describe("beams in MusicXML", () => {
+  const v = (duration: string, beat: number, rest = false) => ({ pitches: rest ? null : [60], duration, dots: 0, triplet: false, tieNext: false, beat, time: 0, end: 0, quarters: 0 }) as NoteValue;
+  it("beams eighths within a beat, broken by rests and beats", () => {
+    expect(beamsOf([v("8", 0), v("8", 0), v("8", 1), v("8", 1, true), v("q", 2), v("8", 3)], 4)).toEqual([["begin"], ["end"], [], [], [], []]);
+  });
+  it("adds a second beam for 16ths, with a hook for a lone one", () => {
+    expect(beamsOf([v("8", 0), v("16", 0), v("16", 0)], 4)).toEqual([["begin"], ["continue", "begin"], ["end", "end"]]);
+    expect(beamsOf([v("8", 0), v("16", 0)], 4).map((b) => b.filter(Boolean))).toEqual([["begin"], ["end", "backward hook"]]);
+  });
+  it("writes beam elements", () => {
+    const g: Grid = [{ start: 0, bpm: 120, beats: 4, unit: 4 }];
+    const xml = toMusicXml(buildSheet([0, 0.25, 0.5, 0.75].map((t, i) => ({ pitch: 60 + i, start: t, end: t + 0.24, velocity: 90 })), g, 4, "straight8"), "x", "treble");
+    expect(xml).toContain('<beam number="1">begin</beam>');
+    expect(xml).toContain('<beam number="1">end</beam>');
   });
 });

@@ -660,7 +660,8 @@ export function toMusicXml(
       const start = bar.values[0]?.time ?? 0;
       const end = bar.values[bar.values.length - 1]?.end ?? start;
       const inBar = k === 0 ? (opts.chords ?? []).filter((c) => c.time >= start - 1e-3 && c.time < end - 1e-3) : [];
-      for (const v of bar.values) {
+      const beams = beamsOf(bar.values, m.unit);
+      for (const [vi, v] of bar.values.entries()) {
         // Chord symbols that start during this note go before it, offset into it.
         for (const c of inBar.filter((c) => c.time >= v.time - 1e-3 && c.time < v.end - 1e-3)) {
           const h = harmonyXml(c.name, v.end > v.time ? ((c.time - v.time) / (v.end - v.time)) * v.quarters * DIVISIONS : 0);
@@ -685,6 +686,7 @@ export function toMusicXml(
           if (v.triplet) out("        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>");
           if (staves[vc.staff - 1].inner && p !== null) out(`        <stem>${vc.hidden ? "down" : "up"}</stem>`);
           if (two) out(`        <staff>${vc.staff}</staff>`);
+          if (j === 0) beams[vi].forEach((b, level) => out(`        <beam number="${level + 1}">${b}</beam>`));
           const ties = [tiedIn[k] && p !== null ? '<tied type="stop"/>' : "", v.tieNext && p !== null ? '<tied type="start"/>' : ""].join("");
           if (ties) out(`        <notations>${ties}</notations>`);
           out("      </note>");
@@ -697,6 +699,43 @@ export function toMusicXml(
   out("  </part>");
   out("</score-partwise>");
   return lines.join("\n") + "\n";
+}
+
+const FLAGS: Record<string, number> = { "8": 1, "16": 2, "32": 3 };
+
+/**
+ * MusicXML beams for a bar's values, one list (by beam level) per value:
+ * eighths and shorter beam within a beat (three eighths in compound time),
+ * rests break them, and a lone 16th next to an eighth gets a hook.
+ */
+export function beamsOf(values: NoteValue[], unit: number): string[][] {
+  const out: string[][] = values.map(() => []);
+  const group = (v: NoteValue) => (unit === 8 ? Math.floor(v.beat / 3) : v.beat);
+  let i = 0;
+  while (i < values.length) {
+    const flags = (v: NoteValue) => (v.pitches ? (FLAGS[v.duration] ?? 0) : 0);
+    if (!flags(values[i])) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < values.length && flags(values[j + 1]) && group(values[j + 1]) === group(values[i])) j++;
+    if (j > i) {
+      const run = values.slice(i, j + 1);
+      const depth = Math.max(...run.map(flags));
+      for (let level = 1; level <= depth; level++) {
+        run.forEach((v, r) => {
+          if (flags(v) < level) return;
+          const prev = r > 0 && flags(run[r - 1]) >= level;
+          const next = r < run.length - 1 && flags(run[r + 1]) >= level;
+          const kind = level === 1 ? (r === 0 ? "begin" : r === run.length - 1 ? "end" : "continue") : prev && next ? "continue" : next ? "begin" : prev ? "end" : r === 0 ? "forward hook" : "backward hook";
+          out[i + r][level - 1] = kind;
+        });
+      }
+    }
+    i = j + 1;
+  }
+  return out;
 }
 
 const KINDS: Record<string, string> = {

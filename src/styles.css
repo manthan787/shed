@@ -2163,10 +2163,6 @@ button.link.danger:hover {
   padding: 2px 4px;
   max-width: 150px;
 }
-.sheet-print-title {
-  display: none;
-}
-
 @media print {
   @page {
     margin: 16mm 14mm;
@@ -2194,24 +2190,28 @@ button.link.danger:hover {
     overflow: visible !important;
     background: #fff !important;
   }
-  .sheet-print-title {
-    display: block;
-    color: #000;
-    font: 600 18pt/1.3 -apple-system, "Segoe UI", sans-serif;
-    margin: 0 0 10pt 14px;
-  }
-  /* The screen copy is as wide as the pane; print the one engraved at the page's width. */
-  .sheet-score {
+  /* Print the pages laid out for paper, not the editing copy. */
+  .sheet-score,
+  .sheet-guess {
     display: none !important;
   }
-  .sheet-print-score {
-    position: static !important;
-    visibility: visible !important;
+  .sheet-print-pages {
+    display: block !important;
   }
-  .sheet-print-title small {
-    font-weight: 400;
-    font-size: 11pt;
-    color: #444;
+  .print-page {
+    break-after: page;
+  }
+  .print-page:last-child {
+    break-after: auto;
+  }
+  /* Verovio hides its placeholders with its own style, which the rule above outranks. */
+  .print-page .placeholder {
+    visibility: hidden !important;
+  }
+  .print-page > svg {
+    display: block;
+    width: 100%;
+    height: auto;
   }
   .sheet-score svg [fill]:not([fill="none"]),
   .sheet-score svg text,
@@ -2225,13 +2225,9 @@ button.link.danger:hover {
   }
 }
 
-/* Engraved at the page's width for printing; off screen until then (laid out, so text measures). */
-.sheet-print-score {
-  position: absolute;
-  left: -10000px;
-  top: 0;
-  visibility: hidden;
-  pointer-events: none;
+/* Pages laid out for printing; only shown on paper. */
+.sheet-print-pages {
+  display: none;
 }
 
 /* ---------- Chord symbols over the staff ---------- */
