@@ -182,16 +182,37 @@ export function SheetView(p: Props) {
 
     // Bars share a line by how busy they are (the first also holds the clef and key).
     const busy = sheet.measures.map((_, i) => 3 + Math.max(...score.staves.map((st) => st.sheet.measures[i]?.values.length ?? 0)));
-    const lead = 34 + Math.abs(fifths) * 10;
+    // Room each bar needs for its clef, key and time signature, measured on a stave as it will be drawn.
+    const plain = new Stave(0, 0, 400);
+    const base = plain.getNoteStartX();
+    let sigBefore = "";
+    const lead = sheet.measures.map((m, i) => {
+      const sig = `${m.beats}/${m.unit}`;
+      const newSig = i === 0 || sig !== sigBefore;
+      sigBefore = sig;
+      const first = i % perLine === 0;
+      return Math.max(
+        ...score.staves.map((st) => {
+          const s = new Stave(0, 0, 400);
+          if (first) {
+            s.addClef(st.clef);
+            if (fifths !== 0) s.addKeySignature(vexKeySpec(fifths));
+          }
+          if (newSig) s.addTimeSignature(sig);
+          return s.getNoteStartX() - base;
+        }),
+      );
+    });
     const geometry = sheet.measures.map((_, i) => {
       const line0 = Math.floor(i / perLine) * perLine;
       const row = busy.slice(line0, line0 + perLine);
       while (row.length < perLine) row.push(4);
-      const free = width - MARGIN * 2 - lead;
+      const leads = lead.slice(line0, line0 + perLine);
+      const free = width - MARGIN * 2 - leads.reduce((a, b) => a + b, 0);
       const total = row.reduce((a, b) => a + b, 0);
       const col = i - line0;
-      const x = MARGIN + (col > 0 ? lead : 0) + (free * row.slice(0, col).reduce((a, b) => a + b, 0)) / total;
-      return { x, w: (free * row[col]) / total + (col === 0 ? lead : 0) };
+      const x = MARGIN + leads.slice(0, col).reduce((a, b) => a + b, 0) + (free * row.slice(0, col).reduce((a, b) => a + b, 0)) / total;
+      return { x, w: (free * row[col]) / total + leads[col] };
     });
     const ties: { first: StaveNote | null; last: StaveNote | null; n: number }[] = [];
     /** A tie waiting for its next note, by staff and voice. */
