@@ -112,9 +112,21 @@ export function barsBetween(g: Grid, from: number, to: number, duration: number)
   return bars.filter((b) => b.end > from && b.start < to);
 }
 
-/** Median of the offbeat positions within the beat: the swing ratio. */
+/**
+ * The swing ratio: the median offbeat position, from beats played as an
+ * eighth pair (one note after the beat). Beats with more notes inside are
+ * 16ths or triplets, and their offbeats would drag the ratio towards 50%.
+ */
 export function measureSwing(onsetBeats: number[]): number | null {
-  const offs = onsetBeats.map((f) => f - Math.floor(f)).filter((f) => f > 0.38 && f < 0.88);
+  const inner = new Map<number, number[]>();
+  for (const b of onsetBeats) {
+    const beat = Math.floor(b);
+    const f = b - beat;
+    // A note just before a beat is that beat's downbeat, played early.
+    if (f <= 0.12 || f >= 0.88) continue;
+    inner.set(beat, [...(inner.get(beat) ?? []), f]);
+  }
+  const offs = [...inner.values()].filter((fs) => fs.length === 1 && fs[0] > 0.38).map((fs) => fs[0]);
   if (offs.length < 3) return null;
   offs.sort((a, b) => a - b);
   return Math.min(0.8, Math.max(0.5, offs[Math.floor(offs.length / 2)]));
@@ -185,7 +197,12 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     return frac >= 0.875 ? { beat: barStep[i] / S + beat + 1, frac: frac - 1 } : { beat: barStep[i] / S + beat, frac };
   };
 
-  const swing = measureSwing(sorted.map((n) => beatPos(n.start).f));
+  const swing = measureSwing(
+    sorted.map((n) => {
+      const { i, f } = beatPos(n.start);
+      return barStep[i] / S + f;
+    }),
+  );
   const divs = divisions(feel, feel === "swing8" ? (swing ?? 2 / 3) : 0.5);
 
   // Choose each beat's division from the onsets in it.

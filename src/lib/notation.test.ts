@@ -57,6 +57,22 @@ describe("notation", () => {
     expect(measureSwing([0.6, 1.6, 2.62, 3])).toBeCloseTo(0.6, 2);
   });
 
+  it("measures swing from eighth pairs only, not 16ths", () => {
+    // Two 16ths and an eighth on every beat: no swung offbeats at all.
+    expect(measureSwing([0, 0.25, 0.5, 1, 1.25, 1.5, 2, 2.25, 2.5])).toBeNull();
+    // Swung pairs among 16ths: the 16ths don't pull the ratio down.
+    expect(measureSwing([0, 0.66, 1, 1.25, 1.5, 2, 2.66, 3, 3.25, 3.5, 4, 4.68])).toBeCloseTo(0.66, 2);
+  });
+
+  it("keeps swung eighths plain in a line full of 16ths", () => {
+    // Bebop-ish: 16th pairs then an eighth, with two swung pairs among them.
+    const at = [0, 0.25, 0.5, 1, 1.25, 1.5, 2, 2.68, 3, 3.25, 3.5, 4, 4.25, 4.5, 5, 5.68, 6];
+    const notes = at.map((b, i) => n(60 + (i % 7), b * 0.5, ((at[i + 1] ?? b + 1) - 0.05) * 0.5));
+    const sheet = buildSheet(notes, grid, 100, "swing8");
+    expect(sheet.measures.flatMap((m) => m.values).some((v) => v.triplet)).toBe(false);
+    expect(rhythm(sheet.measures[0].values)).toBe("16 16 8 16 16 8 8 8 16 16 8");
+  });
+
   it("exports MusicXML", () => {
     const sheet = buildSheet([n(67, 0.5, 2.5)], grid, 100, "straight8");
     const xml = toMusicXml(sheet, "Lick & riff", "treble");
