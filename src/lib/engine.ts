@@ -73,6 +73,8 @@ export interface TimedNote {
   unpitched?: boolean;
   /** Written as a sharp (1) or a flat (−1) when it's outside the key (set while editing the sheet). */
   spell?: 1 | -1;
+  /** Written as a triplet (so the sheet shows one before the group is complete). */
+  triplet?: true;
 }
 
 /** A note heard through the microphone, on the recording's timeline. */

@@ -227,6 +227,10 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     return frac >= 0.875 ? { beat: barStep[i] / S + beat + 1, frac: frac - 1 } : { beat: barStep[i] / S + beat, frac };
   };
 
+  const absBeat = (t: number) => {
+    const { i, f } = beatPos(t);
+    return barStep[i] / S + f;
+  };
   const swing = measureSwing(
     sorted.map((n) => {
       const { i, f } = beatPos(n.start);
@@ -257,27 +261,36 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     }
     division.set(beat, best);
   }
+  // A note written as a triplet eighth puts its beat in triplets, even alone.
+  const tripletDiv = divs.find((d) => d.steps.length === 3);
+  const beatsOf = (n: TimedNote) => absBeat(n.end) - absBeat(n.start);
+  if (tripletDiv) for (const n of sorted) if (n.triplet && beatsOf(n) < 0.55) division.set(where(n.start).beat, tripletDiv);
   // Quarter-note triplets: three in the time of two beats (from beat 1 or 3).
   // Every onset in the two beats sits on the ⅔-beat grid, one of them on its
   // third slot (a swung "and" held over the beat is not one).
-  const absBeat = (t: number) => {
-    const { i, f } = beatPos(t);
-    return barStep[i] / S + f;
-  };
   const q3 = new Set<number>();
+  const overlaps = (wb: number) => [...q3].some((w) => Math.abs(w - wb) < 2 - 1e-6);
+  /** Every onset within two beats from `wb` sits on the ⅔-beat grid. */
+  const fitsQ3 = (wb: number) => sorted.map((m) => (absBeat(m.start) - wb) * 1.5).filter((k) => k >= -0.15 && k < 2.85);
+  const onGrid = (ks: number[]) => ks.every((k) => Math.abs(k - Math.round(k)) < 0.15);
   if (res === "auto" || res === "8t") {
+    // Notes written as quarter (or half) triplets: their group starts on the beat, ⅔ or ⅓ before.
+    for (const n of sorted) {
+      if (!n.triplet || beatsOf(n) < 0.55) continue;
+      const { i, f } = beatPos(n.start);
+      const frac = f - Math.floor(f + 0.1);
+      const idx = Math.floor(f + 0.1) - (Math.abs(frac - 1 / 3) < 0.1 ? 1 : 0);
+      const wb = barStep[i] / S + idx;
+      if (idx >= 0 && idx + 1 < bars[i].beats && !overlaps(wb) && onGrid(fitsQ3(wb))) q3.add(wb);
+    }
     // Two beats from the beat a note starts in (any beat, within the bar), not overlapping.
-    let taken = -Infinity;
     for (const n of sorted) {
       const { i, f } = beatPos(n.start);
       const idx = Math.floor(f + 0.1);
       const wb = barStep[i] / S + idx;
-      if (wb < taken || idx + 1 >= bars[i].beats) continue;
-      const ks = sorted.map((m) => (absBeat(m.start) - wb) * 1.5).filter((k) => k >= -0.15 && k < 2.85);
-      if (ks.every((k) => Math.abs(k - Math.round(k)) < 0.15) && ks.some((k) => Math.round(k) === 2)) {
-        q3.add(wb);
-        taken = wb + 2;
-      }
+      if (overlaps(wb) || idx + 1 >= bars[i].beats) continue;
+      const ks = fitsQ3(wb);
+      if (onGrid(ks) && ks.some((k) => Math.round(k) === 2)) q3.add(wb);
     }
   }
   const q3At = (abs: number) => {

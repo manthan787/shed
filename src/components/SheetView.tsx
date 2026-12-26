@@ -312,6 +312,11 @@ export function SheetView(p: Props) {
       const end = top.values[top.values.length - 1]?.end ?? start;
       // The highest point in the bar (stems and beams), so chords clear it.
       const tops = top.notes.map((n) => n.getBoundingBox()?.getY() ?? Infinity);
+      // Triplet brackets above the staff too (the 3 sits ~14px over the bracket line).
+      for (const t of built[0].flatMap((v) => v.tuplets)) {
+        const y = t.getYPosition();
+        if (y < stave0.getYForLine(2)) tops.push(y - 16);
+      }
       bars.push({
         line,
         top: Math.min(stave0.getYForLine(0) - 8, ...tops),
@@ -465,8 +470,12 @@ export function SheetView(p: Props) {
   const place = (start: number, pitch: number, chord = false, spell?: 1 | -1) => {
     const end = advance(grid, start, quarters, tSwing);
     const res = writeNote(latest.current, start, end, pitch, chord);
-    const note = spell ? { ...res.note, spell } : res.note;
-    commit(spell ? res.notes.map((n) => (n === res.note ? note : n)) : res.notes, note, end);
+    const note: TimedNote = { ...res.note, ...(spell && { spell }), ...(inTriplet && { triplet: true as const }) };
+    commit(
+      res.notes.map((n) => (n === res.note ? note : n)),
+      note,
+      end,
+    );
     setJustWrote(true);
     setNextAcc(null);
     p.onPreview(pitch);
@@ -546,21 +555,31 @@ export function SheetView(p: Props) {
     p.onPreview(n.pitch);
   };
   /** Choose a length (palette or 3–7, and dotted): it applies to the picked note too. */
-  const applyLength = (id: LengthId, dot: boolean) => {
+  const applyLength = (id: LengthId, dot: boolean, trip = triplet) => {
     setLen(id);
     setDotted(dot);
     if (dot) setTriplet(false);
     if (!sel || justWrote) return;
     const okTrip = id === "8" || id === "q" || id === "h";
-    const q = LENGTHS.find((l) => l.id === id)!.quarters * (dot ? 1.5 : 1) * (triplet && okTrip && !dot ? 2 / 3 : 1);
-    const end = advance(grid, sel.start, q, triplet && okTrip && !dot ? null : swingRatio);
-    const { notes, note } = setLength(latest.current, sel, end);
-    commit(notes, note, end);
+    const q = LENGTHS.find((l) => l.id === id)!.quarters * (dot ? 1.5 : 1) * (trip && okTrip && !dot ? 2 / 3 : 1);
+    const asTriplet = trip && okTrip && !dot;
+    const end = advance(grid, sel.start, q, asTriplet ? null : swingRatio);
+    const res = setLength(latest.current, sel, end);
+    const note: TimedNote = { ...res.note };
+    if (asTriplet) note.triplet = true;
+    else delete note.triplet;
+    commit(
+      res.notes.map((n) => (n === res.note ? note : n)),
+      note,
+      end,
+    );
   };
+  /** Triplet on or off, for the next notes and the picked one. */
   const toggleTriplet = () => {
-    if (!tripletOk) setLen("8");
-    setTriplet((t) => !(t && tripletOk));
-    setDotted(false);
+    const on = !(triplet && tripletOk);
+    const id: LengthId = tripletOk ? len : "8";
+    setTriplet(on);
+    applyLength(id, false, on);
   };
 
   // Notes played on a MIDI keyboard (or musical typing) go in at the cursor; played together, a chord.
@@ -569,7 +588,12 @@ export function SheetView(p: Props) {
     const last = lastStep.current;
     if (last && now - last.at < 90) {
       const res = writeNote(latest.current, last.start, last.end, pitch, true);
-      commit(res.notes, res.note, last.end);
+      const note: TimedNote = inTriplet ? { ...res.note, triplet: true } : res.note;
+      commit(
+        res.notes.map((n) => (n === res.note ? note : n)),
+        note,
+        last.end,
+      );
       lastStep.current = { ...last, at: now };
       return;
     }

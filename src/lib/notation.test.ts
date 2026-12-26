@@ -53,6 +53,16 @@ describe("notation", () => {
     }
   });
 
+  it("shows a note written as a triplet as one before its group is complete", () => {
+    const q = 1 / 3;
+    const quarter = { ...n(60, 0, q - 0.03), triplet: true as const };
+    // Alone, a ⅔-beat note would read as a swung eighth.
+    expect(rhythm(buildSheet([{ ...quarter, triplet: undefined }], grid, 100, "swing8").measures[0].values)).toBe("8 r8 rq rh");
+    expect(rhythm(buildSheet([quarter], grid, 100, "swing8").measures[0].values)).toBe("qt rht rh");
+    const eighth = { ...n(60, 0, q / 2 - 0.02), triplet: true as const };
+    expect(rhythm(buildSheet([eighth], grid, 100, "straight8").measures[0].values)).toBe("8t rqt rq rh");
+  });
+
   it("starts a quarter triplet on beat 2 after eighths", () => {
     const q = 1 / 3;
     const notes = [n(60, 0, 0.2), n(62, 0.25, 0.45), ...[0, 1, 2].map((k) => n(64 + k, 0.5 + k * q, 0.5 + k * q + q - 0.03))];
