@@ -1038,7 +1038,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       }
       setClipActive(false);
       setUndo({
-        text: gone.length === 1 ? `Deleted Take ${gone[0].index}.` : `Deleted ${gone.length} takes.`,
+        text: gone.length === 1 ? `Deleted ${gone[0].source === "written" ? "Sheet" : "Take"} ${gone[0].index}.` : `Deleted ${gone.length} takes.`,
         restore: () => {
           setTakes(before);
           setSelectedTake(prevSelected);

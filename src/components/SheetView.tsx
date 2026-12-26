@@ -427,7 +427,18 @@ export function SheetView(p: Props) {
   }, [p.clipId]);
   useEffect(() => {
     if (!editing) setSel(null);
+    else hasFocus.current = true;
   }, [editing]);
+  /** The sheet has the keyboard: last clicked inside it (or editing just began). Elsewhere, keys go to the app. */
+  const pane = useRef<HTMLElement>(null);
+  const hasFocus = useRef(true);
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      hasFocus.current = !!pane.current?.contains(e.target as Node);
+    };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, []);
   const baseQuarters = LENGTHS.find((l) => l.id === len)!.quarters;
   const tripletOk = len === "8" || len === "q" || len === "h";
   const inTriplet = triplet && tripletOk;
@@ -655,6 +666,8 @@ export function SheetView(p: Props) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+      // Clicked away (a clip on the track, say): Delete and the rest are the app's.
+      if (!hasFocus.current) return;
       const k = e.key;
       const done = () => {
         e.preventDefault();
@@ -811,7 +824,7 @@ export function SheetView(p: Props) {
         : null;
 
   return (
-    <section className={`sheet-pane ${p.dock === "right" ? "dock-right" : ""} ${editing ? "with-tools" : ""}`} style={p.dock === "right" ? undefined : { height: p.height }} aria-label="Lead sheet">
+    <section ref={pane} className={`sheet-pane ${p.dock === "right" ? "dock-right" : ""} ${editing ? "with-tools" : ""}`} style={p.dock === "right" ? undefined : { height: p.height }} aria-label="Lead sheet">
       <div className="sheet-resize" onPointerDown={startResize} title="Drag to resize" />
       <header className="sheet-head">
         <button
