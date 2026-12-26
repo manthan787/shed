@@ -2120,6 +2120,9 @@ button.link.danger:hover {
   padding: 22px 16px;
   color: var(--text-dim);
 }
+.sheet-empty p {
+  margin: 0 0 12px;
+}
 .sheet-feel button {
   white-space: nowrap;
 }
@@ -2929,4 +2932,82 @@ button.link.danger:hover {
 .sheet-play svg {
   width: 12px;
   height: 12px;
+}
+
+/* ---------- Writing notes on the lead sheet ---------- */
+
+.sheet-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #222428;
+}
+.sheet-tools .insp-hint {
+  margin: 0;
+  line-height: 1.35;
+}
+.note-lengths {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 7px;
+  background: #1b1c1f;
+  border: 1px solid var(--line);
+}
+.note-lengths button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  border-radius: 5px;
+}
+.note-lengths button:hover {
+  background: var(--g3);
+  color: var(--text);
+}
+.note-lengths button.on {
+  background: var(--accent);
+  color: #fff;
+}
+.note-lengths .glyph {
+  font-family: Bravura, serif;
+  font-size: 22px;
+  line-height: 1;
+  display: inline-block;
+  transform: translateY(5px);
+}
+.sheet-score.editing {
+  cursor: crosshair;
+}
+.sheet-score.editing .sn {
+  cursor: pointer;
+}
+.sheet-cursor {
+  position: absolute;
+  width: 12px;
+  border-radius: 4px;
+  background: rgba(76, 141, 255, 0.18);
+  border-left: 2px solid var(--accent);
+  pointer-events: none;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-cursor {
+    transition: left 80ms ease-out;
+  }
+}
+.sheet-score .sn.sel [fill]:not([fill="none"]),
+.sheet-score .sn.sel text {
+  fill: #ffb547;
+}
+.sheet-score .sn.sel [stroke]:not([stroke="none"]) {
+  stroke: #ffb547;
+}
+.sheet-pane.dock-right .sheet-tools {
+  flex-wrap: wrap;
 }

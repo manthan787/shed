@@ -102,6 +102,8 @@ export interface NoteValue {
   end: number;
   /** Length in quarter notes (for MusicXML). */
   quarters: number;
+  /** The played notes this value starts (its first piece only), for editing. */
+  src?: TimedNote[];
 }
 
 export interface Measure {
@@ -185,6 +187,7 @@ interface Event {
   s: number;
   e: number;
   pitches: number[];
+  src: TimedNote[];
 }
 
 /**
@@ -274,7 +277,8 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     if (last && last.s === s) {
       if (!last.pitches.includes(n.pitch)) last.pitches.push(n.pitch);
       last.e = Math.max(last.e, e);
-    } else events.push({ s, e, pitches: [n.pitch] });
+      last.src.push(n);
+    } else events.push({ s, e, pitches: [n.pitch], src: [n] });
   }
   events.forEach((ev, k) => {
     const next = events[k + 1];
@@ -297,14 +301,14 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     const values: NoteValue[] = [];
 
     // Pieces of notes and rests within the bar, in steps relative to b0.
-    const pieces: { p0: number; p1: number; pitches: number[] | null; tieOut: boolean }[] = [];
+    const pieces: { p0: number; p1: number; pitches: number[] | null; tieOut: boolean; src?: TimedNote[] }[] = [];
     let cursor = 0;
     for (const ev of events) {
       if (ev.e <= b0 || ev.s >= b1) continue;
       const p0 = Math.max(ev.s, b0) - b0;
       const p1 = Math.min(ev.e, b1) - b0;
       if (p0 > cursor) pieces.push({ p0: cursor, p1: p0, pitches: null, tieOut: false });
-      pieces.push({ p0, p1, pitches: ev.pitches, tieOut: ev.e > b1 });
+      pieces.push({ p0, p1, pitches: ev.pitches, tieOut: ev.e > b1, src: ev.s >= b0 ? ev.src : undefined });
       cursor = p1;
     }
     if (cursor < b1 - b0) pieces.push({ p0: cursor, p1: b1 - b0, pitches: null, tieOut: false });
@@ -328,6 +332,7 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
             time: bar.start + t0 * stepSecs,
             end: bar.start + t1 * stepSecs,
             quarters,
+            ...(pc.src && q0 === pc.p0 && { src: pc.src }),
           });
         if (tripletPart) {
           // One or two triplet slots: a triplet eighth or quarter.
@@ -476,10 +481,22 @@ export function splitMelody(notes: TimedNote[]): { melody: TimedNote[]; inner: T
 }
 
 /** Notation for a take: one staff, or a grand staff for two hands. */
-export function buildScore(notes: TimedNote[], g: Grid, duration: number, feel: Feel, layout: "auto" | "single" | "piano" = "auto", res: Resolution = "auto"): Score {
+export function buildScore(
+  notes: TimedNote[],
+  g: Grid,
+  duration: number,
+  feel: Feel,
+  layout: "auto" | "single" | "piano" = "auto",
+  res: Resolution = "auto",
+  /** Bars to cover besides the notes' own (a blank sheet being written). */
+  extra?: { from: number; to: number },
+): Score {
   const hands = layout === "single" ? null : (splitHands(notes) ?? (layout === "piano" && notes.length ? assignHands(notes) : null));
-  if (notes.length === 0) return { staves: [{ clef: "treble", sheet: buildSheet(notes, g, duration, feel) }], swing: null };
-  const span = { from: Math.min(...notes.map((n) => n.start)), to: Math.max(...notes.map((n) => n.end)) };
+  if (notes.length === 0) return { staves: [{ clef: "treble", sheet: buildSheet(notes, g, duration, feel, extra, res) }], swing: null };
+  const span = {
+    from: Math.min(...notes.map((n) => n.start), extra?.from ?? Infinity),
+    to: Math.max(...notes.map((n) => n.end), extra?.to ?? -Infinity),
+  };
   if (!hands) {
     const { melody, inner } = splitMelody(notes);
     const sheet = buildSheet(melody, g, duration, feel, span, res);

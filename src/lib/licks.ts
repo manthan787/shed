@@ -8,8 +8,10 @@ export interface Take {
   notes: TimedNote[];
   /** Playback speed while recording (for display; timing is already normalised). */
   speed: number;
-  /** Played on a MIDI keyboard (the default) or heard through the microphone. */
-  source?: "midi" | "mic";
+  /** Played on a MIDI keyboard (the default), heard through the microphone, or written on the lead sheet. */
+  source?: "midi" | "mic" | "written";
+  /** The bars a written take covers (it may have no notes yet). */
+  region?: Region;
   /** How far the recording was transposed while it was played (the key you played it in). */
   semitones?: number;
 }

@@ -660,7 +660,7 @@ export function Arrangement(props: Props) {
     }
     const ordered = [...props.clips.filter((k) => k.id !== props.selectedClip), ...props.clips.filter((k) => k.id === props.selectedClip)];
     for (const clip of ordered) {
-      if (clip.notes.length === 0 && clip.kind !== "live") continue;
+      if (clip.notes.length === 0 && clip.kind !== "live" && !clip.region) continue;
       const span = clipSpan(clip, position);
       const selected = clip.id === props.selectedClip;
       // Other takes sit behind the selected one, dimmed.

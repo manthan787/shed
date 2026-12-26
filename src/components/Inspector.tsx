@@ -244,17 +244,20 @@ function NotesSection(p: Props) {
           <ul className="takes">
             {p.takes.map((t) => {
               const a = p.assessments.get(t.id);
+              const written = t.source === "written";
+              const name = `${written ? "Sheet" : "Take"} ${t.index}`;
               return (
                 <li key={t.id}>
                   <label className={t.id === p.selectedTake ? "on" : ""}>
                     <input type="radio" name="take" checked={t.id === p.selectedTake} onChange={() => p.onSelectTake(t.id)} />
-                    <span>Take {t.index}</span>
+                    <span>{name}</span>
                     <span className="insp-hint">
                       {a ? `${a.result.hits}/${a.lick.notes.length}` : `${t.notes.length} notes`}
-                      {t.speed !== 1 ? `, ${Math.round(t.speed * 100)}%` : ""}
+                      {!written && t.speed !== 1 ? `, ${Math.round(t.speed * 100)}%` : ""}
+                      {written ? ", written" : ""}
                     </span>
                   </label>
-                  <button className="take-delete" onClick={() => p.onDeleteTake(t.id)} title={`Delete Take ${t.index}`} aria-label={`Delete Take ${t.index}`}>
+                  <button className="take-delete" onClick={() => p.onDeleteTake(t.id)} title={`Delete ${name}`} aria-label={`Delete ${name}`}>
                     ×
                   </button>
                 </li>

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Write and edit the lead sheet**
+- **Edit** on the lead sheet lets you change the notes right on the staff: click to write a note where you click, type **A–G** for the next note, **↑↓** to change pitch, **3–7** for the length (16th to whole), **.** for dotted, **0** for a rest, **⌫** to delete and **⌘Z** to undo. Edits go back into the take or lick, so playback, practice and export all follow
+- **New blank sheet** starts an empty sheet over the cycle (or four bars from the playhead), so you can write a line without recording it first
+- **Play** in the lead sheet header plays just the written notes on Shed's piano, with the recording muted, at the current speed and key
+- **Solo notes** next to **Hear notes** does the same from the sidebar; the track shows the recording dimmed while it's muted
+- The lead sheet can sit in a **column on the right** instead of below the track: use the dock button in its header, or Settings
+
 **Google Drive sync, built in**
 - **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
 - Shed only asks for access to files it creates: it can't see anything else in your Drive

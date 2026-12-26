@@ -58,6 +58,7 @@ import {
   splitAt,
   splitSection,
   updateSegment,
+  beatsBetween,
   divisionFits,
   GRID_DIVISIONS,
   type Grid,
@@ -221,6 +222,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [libraryLocation, setLibraryLocation] = useState("");
   /** Hear the take's or lick's notes on Shed's piano: with the recording, or solo (recording muted). */
   const [notesMode, setNotesMode] = useState<NotesMode>("off");
+  /** Writing notes on the lead sheet. */
+  const [sheetEditing, setSheetEditing] = useState(false);
   const guideOn = notesMode !== "off";
   const [saving, setSaving] = useState<TimedNote[] | null>(null);
   const semitonesRef = useRef(0);
@@ -869,6 +872,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const assessments = useMemo(() => {
     const out = new Map<string, { lick: Lick; result: Assessment }>();
     for (const t of takes) {
+      // A sheet written by hand isn't a performance to score.
+      if (t.source === "written") continue;
       const lick = referenceFor(t.notes, songLicks);
       if (lick) out.set(t.id, { lick, result: assess(lick.notes, t.notes, { speed: t.speed, calibrationMs: settings.calibrationMs, grid, octaveFree: t.source === "mic" }) });
     }
@@ -880,8 +885,10 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     return {
       id: t.id,
       kind: "take",
-      label: a ? `Take ${t.index}: ${a.result.hits}/${a.lick.notes.length}` : `Take ${t.index}`,
+      label: a ? `Take ${t.index}: ${a.result.hits}/${a.lick.notes.length}` : t.source === "written" ? `Sheet ${t.index}` : `Take ${t.index}`,
       notes: t.notes,
+      // A written take keeps its bars on the track, even before it has notes.
+      ...(t.region && { region: { start: Math.min(t.region.start, ...t.notes.map((n) => n.start)), end: Math.max(t.region.end, ...t.notes.map((n) => n.end)) } }),
       ...(a && {
         ghost: a.lick.notes,
         verdicts: a.result.playedVerdicts,
@@ -899,8 +906,11 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       : (takeClips.find((k) => k.id === take?.id) ?? null);
   // Bar 1 of the lead sheet: a lick's cycle, or the cycle the take was played over.
   const sheetAnchor = (() => {
-    if (!clip || clip.notes.length === 0) return null;
+    if (!clip) return null;
+    if (clip.kind === "take" && take?.region) return take.region.start;
+    if (clip.notes.length === 0) return null;
     if (clip.kind === "lick" && clip.region) return clip.region.start;
+    if (clip.kind === "take" && take?.region) return take.region.start;
     if (!loop) return null;
     const first = Math.min(...clip.notes.map((n) => n.start));
     const last = Math.max(...clip.notes.map((n) => n.end));
@@ -1605,6 +1615,44 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   }, [typing, releaseNote]);
 
   // ---------- Render ----------
+  /** Notes edited on the lead sheet go back into the take or lick they came from. */
+  const editNotes = (notes: TimedNote[]) => {
+    if (clip?.kind === "take") {
+      setTakes((ts) => ts.map((t) => (t.id === clip.id ? { ...t, notes } : t)));
+    } else if (clip?.kind === "lick" && lickHere) {
+      const span = notes.length ? { start: Math.min(...notes.map((n) => n.start)), end: Math.max(...notes.map((n) => n.end)) } : null;
+      const region = span ? { start: Math.min(lickHere.region.start, span.start), end: Math.max(lickHere.region.end, span.end) } : lickHere.region;
+      const next: Lick = { ...lickHere, notes, region, updatedAt: new Date().toISOString() };
+      setLicks((ls) => ls.map((l) => (l.id === next.id ? next : l)));
+      engine.librarySave(next).catch((e) => setError(`Couldn’t save the lick: ${e}`));
+    }
+  };
+  /** Sound a written note in the key you're hearing. */
+  const previewNote = (pitch: number) => {
+    const note = Math.max(0, Math.min(127, pitch + semitones));
+    void engine.noteOn(note, 88);
+    window.setTimeout(() => void engine.noteOff(note), 320);
+  };
+  /** A blank sheet: an empty take over the cycle, or four bars from the bar at the playhead. */
+  const newSheet = () => {
+    if (!track || grid.length === 0) return;
+    let region = loop;
+    if (!region) {
+      const beats = beatsBetween(grid, Math.max(0, position - 8), Math.min(duration, position + 40), duration);
+      const downbeats = beats.filter((b) => b.beat === 1);
+      const first = [...downbeats].reverse().find((b) => b.time <= position + 1e-3) ?? downbeats[0];
+      if (!first) return;
+      const after = downbeats.filter((b) => b.time > first.time);
+      region = { start: first.time, end: after[3]?.time ?? Math.min(duration, first.time + 8) };
+    }
+    const id = crypto.randomUUID();
+    setTakes((ts) => [...ts, { id, index: Math.max(0, ...ts.map((t) => t.index)) + 1, notes: [], speed, source: "written", region: region! }]);
+    setSelectedTake(id);
+    setSelectedLickId(null);
+    setSettings((st) => ({ ...st, sheetOpen: true }));
+    setSheetEditing(true);
+  };
+
   const sheetDock = settings.sheetDock ?? "bottom";
   const sheetWidth = settings.sheetWidth ?? 460;
   const sheetPane = settings.sheetOpen ? (
@@ -1645,6 +1693,14 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   suggesting={suggesting}
                   onResize={(size) => setSettings((st) => (sheetDock === "right" ? { ...st, sheetWidth: Math.round(size) } : { ...st, sheetHeight: size }))}
                   onPlay={playSheet}
+                  clipId={clip?.id ?? null}
+                  editable={!!clip && clip.kind !== "live" && !recording}
+                  editing={sheetEditing}
+                  onEditing={setSheetEditing}
+                  onNotesChange={editNotes}
+                  onPreview={previewNote}
+                  blankSpan={clip?.kind === "take" && take?.region ? { from: take.region.start, to: take.region.end } : null}
+                  onNewSheet={track && !recording ? newSheet : null}
                   soloPlaying={playing && notesMode === "solo"}
                   onClose={toggleSheet}
                 />
