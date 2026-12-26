@@ -40,6 +40,7 @@ import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { ControlBar } from "./components/ControlBar";
 import { ImportDialog, type ImportResult } from "./components/ImportDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { menuOwnsUndo, NATIVE_MENU } from "./lib/platform";
 import { Inspector } from "./components/Inspector";
 import { KeyboardPanel } from "./components/KeyboardPanel";
 import { TYPING_KEYS } from "./components/Keyboard";
@@ -69,8 +70,6 @@ import { Shortcuts } from "./components/Shortcuts";
 const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "mp4", "wav", "aif", "aiff", "flac", "ogg", "oga", "opus", "caf", "alac"];
 const NO_KEYS: number[] = new Array(88).fill(0);
 type NotesMode = "off" | "with" | "solo";
-/** The macOS app has a menu bar (Shed, File, Edit, Window, Help) that owns ⌘O, ⌘L, ⌘, and ⌘/. */
-const NATIVE_MENU = isTauri() && /Mac/.test(navigator.userAgent);
 
 const basename = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]+$/, "");
 
@@ -224,6 +223,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   const [notesMode, setNotesMode] = useState<NotesMode>("off");
   /** Writing notes on the lead sheet. */
   const [sheetEditing, setSheetEditing] = useState(false);
+  /** Notes played while editing the lead sheet go here (the sheet sets it). */
+  const stepInput = useRef<((pitch: number) => void) | null>(null);
   const guideOn = notesMode !== "off";
   const [saving, setSaving] = useState<TimedNote[] | null>(null);
   const semitonesRef = useRef(0);
@@ -360,6 +361,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
 
   // ---------- Notes ----------
   const pressNote = useCallback((note: number, velocity = 96, sound = true, time?: number) => {
+    // Writing on the lead sheet: the note goes in at the cursor (in the recording's key).
+    if (stepInput.current && !recordingRef.current) stepInput.current(note - semitonesRef.current);
     const record = (t: number) => {
       if (recordingRef.current) {
         recorder.current!.noteOn(note, velocity, t);
@@ -1430,7 +1433,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
         else if (key === "=" || key === "+") zoomBy(0.5);
         else if (key === "-") zoomBy(2);
         else if (key === "0") zoomFit();
-        else if (key === "z" && !e.shiftKey && undo) {
+        else if (key === "z" && !e.shiftKey && undo && !menuOwnsUndo(e)) {
           undo.restore();
           setUndo(null);
         } else return;
@@ -1605,6 +1608,12 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     else if (id === "settings") setDialog("settings");
     else if (id === "shortcuts") setDialog("help");
     else if (id === "updates") void checkNow();
+    else if (id === "undo" || id === "redo") {
+      // A text field undoes its own typing; otherwise Shed's undo (sheet edits, a deleted take).
+      const el = document.activeElement;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) document.execCommand(id);
+      else window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey: id === "redo", bubbles: true, cancelable: true }));
+    }
   };
 
   // Leaving musical typing releases any notes still down.
@@ -1653,6 +1662,23 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     setSheetEditing(true);
   };
 
+  /** Extra bars the sheet covers: a written take's region, or a lick's cycle while editing. */
+  const sheetSpan =
+    clip?.kind === "take" && take?.region
+      ? { from: take.region.start, to: take.region.end }
+      : clip?.kind === "lick" && lickHere && sheetEditing && lickHere.region
+        ? { from: lickHere.region.start, to: lickHere.region.end }
+        : null;
+  const setSheetSpan = (span: { from: number; to: number }) => {
+    const region = { start: span.from, end: span.to };
+    if (clip?.kind === "take") setTakes((ts) => ts.map((t) => (t.id === clip.id ? { ...t, region } : t)));
+    else if (clip?.kind === "lick" && lickHere) {
+      const next: Lick = { ...lickHere, region, updatedAt: new Date().toISOString() };
+      setLicks((ls) => ls.map((l) => (l.id === next.id ? next : l)));
+      engine.librarySave(next).catch((e) => setError(`Couldn’t save the lick: ${e}`));
+    }
+  };
+
   const sheetDock = settings.sheetDock ?? "bottom";
   const sheetWidth = settings.sheetWidth ?? 460;
   const sheetPane = settings.sheetOpen ? (
@@ -1699,7 +1725,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                   onEditing={setSheetEditing}
                   onNotesChange={editNotes}
                   onPreview={previewNote}
-                  blankSpan={clip?.kind === "take" && take?.region ? { from: take.region.start, to: take.region.end } : null}
+                  blankSpan={sheetSpan}
+                  onSpan={setSheetSpan}
+                  stepInput={stepInput}
                   onNewSheet={track && !recording ? newSheet : null}
                   soloPlaying={playing && notesMode === "solo"}
                   onClose={toggleSheet}
@@ -1808,6 +1836,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
               selectedLick={lickHere}
               recording={recording}
               notesMode={notesMode}
+              onNewSheet={newSheet}
+              canWrite={grid.length > 0}
               onSelectTake={(id) => {
                 setSelectedTake(id);
                 setSelectedLickId(null);

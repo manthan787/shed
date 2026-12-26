@@ -452,3 +452,11 @@ function fakeSpectrogram(start: number, end: number, columns: number): ArrayBuff
   }
   return out.buffer;
 }
+
+/** Dev previews: play notes as if from a MIDI keyboard, e.g. `__shedMidi(60, 64, 67)` for a chord. */
+if (typeof window !== "undefined") {
+  (window as unknown as { __shedMidi: (...notes: number[]) => void }).__shedMidi = (...notes) => {
+    for (const note of notes) emit("midi", { kind: "noteOn", note, velocity: 90 });
+    setTimeout(() => notes.forEach((note) => emit("midi", { kind: "noteOff", note, velocity: 0 })), 200);
+  };
+}

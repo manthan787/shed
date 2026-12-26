@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, type StemmableNote } from "vexflow/bravura";
 import { engine, type TimedNote } from "../lib/engine";
 import { DockBottomIcon, DockRightIcon, PauseIcon, PlayIcon } from "./Icons";
+import { menuOwnsUndo } from "../lib/platform";
 import type { Grid } from "../lib/grid";
-import { buildScore, FEELS, RESOLUTIONS, toMusicXml, vexKey, type Feel, type NoteValue, type Resolution } from "../lib/notation";
-import { anchorGrid, beatsBetween, guessGrid } from "../lib/grid";
+import { buildScore, FEELS, RESOLUTIONS, spell, toMusicXml, vexKey, type Feel, type NoteValue, type Resolution } from "../lib/notation";
+import { anchorGrid, beatsBetween, guessGrid, segmentIndexAt } from "../lib/grid";
 import { advance, clear, LENGTHS, letterPitch, pitchAtStaff, setLength, snapTime, writeNote, type LengthId } from "../lib/edit";
 import { chordSpans } from "../lib/harmony";
 import { hasVoicings, tidyChord, transposeChord, type ChordSymbol } from "../lib/harmony";
@@ -79,6 +80,10 @@ interface Props {
   blankSpan: { from: number; to: number } | null;
   /** Start a blank sheet over the cycle (or the bars at the playhead). */
   onNewSheet: (() => void) | null;
+  /** Change the bars shown (adding or dropping one while editing). */
+  onSpan: (span: { from: number; to: number }) => void;
+  /** Where the app sends notes played while editing (set by the sheet). */
+  stepInput?: React.MutableRefObject<((pitch: number) => void) | null>;
 }
 
 const LINE_H = 146;
@@ -218,7 +223,7 @@ export function SheetView(p: Props) {
             // The lower voice's rests would clutter the staff: keep the time, hide the rest.
             if (rest && vi > 0) return new GhostNote({ duration: v.duration, dots: v.dots });
             const note = new StaveNote({
-              keys: rest ? [st.clef === "bass" ? "d/3" : "b/4"] : v.pitches!.map((pt) => vexKey(pt, fifths, minor)),
+              keys: rest ? [st.clef === "bass" ? "d/3" : "b/4"] : v.pitches!.map((pt) => vexKey(pt, fifths, minor, v.prefer?.[pt])),
               duration: `${v.duration}${rest ? "r" : ""}`,
               dots: v.dots,
               clef: st.clef,
@@ -251,6 +256,11 @@ export function SheetView(p: Props) {
             groups: [beamGroup],
             ...(multi ? { stemDirection: vi === 0 ? 1 : -1, maintainStemDirections: true } : {}),
           });
+          // Gentle slopes: a wide leap shouldn't tilt the whole group.
+          for (const b of beams) {
+            b.renderOptions.maxSlope = 0.12;
+            b.renderOptions.minSlope = -0.12;
+          }
           return { values, notes, voice, tuplets, beams };
         });
         Accidental.applyAccidentals(
@@ -361,21 +371,31 @@ export function SheetView(p: Props) {
   const editing = p.editing && p.editable && !guessed;
   const [len, setLen] = useState<LengthId>("8");
   const [dotted, setDotted] = useState(false);
+  /** An accidental for the next note written (♯ 1, ♭ −1, ♮ 0), or none. */
+  const [nextAcc, setNextAcc] = useState<1 | -1 | 0 | null>(null);
   /** The selected note (one of p.notes) and where the next typed note goes. */
   const [sel, setSel] = useState<TimedNote | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const history = useRef<TimedNote[][]>([]);
+  const future = useRef<TimedNote[][]>([]);
+  /** The notes as last written: MIDI chords arrive faster than the parent re-renders. */
+  const latest = useRef(p.notes);
+  latest.current = p.notes;
   /** The selection is the note just typed (length keys then set the next note, not this one). */
   const justWrote = useRef(false);
+  /** The last note entered from MIDI, to gather a chord played together. */
+  const lastStep = useRef<{ at: number; start: number; end: number } | null>(null);
   useEffect(() => {
     history.current = [];
+    future.current = [];
     setSel(null);
     setCursor(null);
   }, [p.clipId]);
   useEffect(() => {
     if (!editing) setSel(null);
   }, [editing]);
-  const quarters = LENGTHS.find((l) => l.id === len)!.quarters * (dotted ? 1.5 : 1);
+  const baseQuarters = LENGTHS.find((l) => l.id === len)!.quarters;
+  const quarters = baseQuarters * (dotted ? 1.5 : 1);
   const swingRatio = p.feel === "swing8" ? (sheet.swing ?? 2 / 3) : null;
   /** The played note behind a written one (they differ when transposed for an instrument). */
   const original = (w: TimedNote) => {
@@ -383,27 +403,103 @@ export function SheetView(p: Props) {
     return i >= 0 ? p.notes[i] : (p.notes.find((n) => Math.abs(n.start - w.start) < 1e-6 && n.pitch === w.pitch - inst.semitones) ?? null);
   };
   const commit = (notes: TimedNote[], select: TimedNote | null, next: number | null) => {
-    history.current.push(p.notes);
-    if (history.current.length > 200) history.current.shift();
+    history.current.push(latest.current);
+    if (history.current.length > 300) history.current.shift();
+    future.current = [];
+    latest.current = notes;
     p.onNotesChange(notes);
     setSel(select);
     setCursor(next);
   };
-  /** Write `pitch` (concert) at `start` with the palette's length. */
-  const place = (start: number, pitch: number, chord = false) => {
-    const end = advance(grid, start, quarters, swingRatio);
-    const { notes, note } = writeNote(p.notes, start, end, pitch, chord);
-    commit(notes, note, end);
-    justWrote.current = true;
-    p.onPreview(pitch);
+  const undo = () => {
+    const prev = history.current.pop();
+    if (!prev) return;
+    future.current.push(latest.current);
+    latest.current = prev;
+    p.onNotesChange(prev);
+    setSel(null);
   };
+  const redo = () => {
+    const next = future.current.pop();
+    if (!next) return;
+    history.current.push(latest.current);
+    latest.current = next;
+    p.onNotesChange(next);
+    setSel(null);
+  };
+  /** Write `pitch` (concert) at `start` with the palette's length; `spell` keeps a chosen sharp or flat. */
+  const place = (start: number, pitch: number, chord = false, spell?: 1 | -1) => {
+    const end = advance(grid, start, quarters, swingRatio);
+    const res = writeNote(latest.current, start, end, pitch, chord);
+    const note = spell ? { ...res.note, spell } : res.note;
+    commit(spell ? res.notes.map((n) => (n === res.note ? note : n)) : res.notes, note, end);
+    justWrote.current = true;
+    setNextAcc(null);
+    p.onPreview(pitch);
+    return { start, end };
+  };
+  /** A written pitch with the pending accidental: from the natural note when one is chosen, else in the key. */
+  const withNextAcc = (natural: number, inKey: number) => (nextAcc === null ? inKey : natural + nextAcc);
+  const accSpell = (): 1 | -1 | undefined => (nextAcc === 1 || nextAcc === -1 ? nextAcc : undefined);
   const sheetStart = () => sheet.measures[0]?.values[0]?.time ?? p.blankSpan?.from ?? 0;
   /** Where typing goes next: the cursor, else after the selected note, else the first bar. */
   const insertAt = () => cursor ?? (sel ? advance(grid, snapTime(grid, sel.start, 0.25, swingRatio), noteQuarters(sel), swingRatio) : sheetStart());
   /** A note's written length in quarters, from its start to its end on the grid. */
   const noteQuarters = (n: TimedNote) => {
-    for (const q of [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.25]) if (n.end >= advance(grid, n.start, q, swingRatio) - 0.02 - (q * 0.03)) return q;
+    for (const q of [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.25]) if (n.end >= advance(grid, n.start, q, swingRatio) - 0.02 - q * 0.03) return q;
     return 0.25;
+  };
+  /** Put a sharp, flat or natural on a note (from its natural letter), keeping that spelling. */
+  const setAccidental = (n: TimedNote, acc: 1 | -1 | 0) => {
+    const w = n.pitch + inst.semitones;
+    const natural = w - spell(w, fifths, minor, n.spell).alter;
+    const note: TimedNote = { ...n, pitch: natural + acc - inst.semitones };
+    if (acc === 0) delete note.spell;
+    else note.spell = acc;
+    commit(
+      latest.current.map((x) => (x === n ? note : x)),
+      note,
+      cursor,
+    );
+    p.onPreview(note.pitch);
+  };
+  /** ♯ ♭ ♮: on the selected note, or held for the next note written. */
+  const accidental = (acc: 1 | -1 | 0) => {
+    if (sel && !justWrote.current) setAccidental(sel, acc);
+    else setNextAcc((cur) => (cur === acc ? null : acc));
+  };
+
+  // Notes played on a MIDI keyboard (or musical typing) go in at the cursor; played together, a chord.
+  const stepIn = (pitch: number) => {
+    const now = performance.now();
+    const last = lastStep.current;
+    if (last && now - last.at < 90) {
+      const res = writeNote(latest.current, last.start, last.end, pitch, true);
+      commit(res.notes, res.note, last.end);
+      lastStep.current = { ...last, at: now };
+      return;
+    }
+    const { start, end } = place(insertAt(), pitch);
+    lastStep.current = { at: now, start, end };
+  };
+  useEffect(() => {
+    if (!p.stepInput) return;
+    p.stepInput.current = editing ? stepIn : null;
+  });
+
+  // Bars: add one after the last, or drop an empty last one.
+  const lastMeasure = sheet.measures[sheet.measures.length - 1];
+  const lastBarStart = lastMeasure?.values[0]?.time ?? null;
+  const canDropBar = sheet.measures.length > 1 && lastBarStart !== null && !p.notes.some((n) => n.start >= lastBarStart - 1e-3);
+  const addBar = () => {
+    const [from, to] = range();
+    const s0 = grid[Math.max(0, segmentIndexAt(grid, to - 1e-3))];
+    const barLen = (60 / s0.bpm) * s0.beats;
+    p.onSpan({ from: p.blankSpan?.from ?? from, to: to + barLen - 0.02 });
+  };
+  const dropBar = () => {
+    if (!canDropBar || lastBarStart === null) return;
+    p.onSpan({ from: p.blankSpan?.from ?? range()[0], to: lastBarStart - 0.02 });
   };
 
   // Clicking the staff: select a note, or write one where you click.
@@ -427,10 +523,11 @@ export function SheetView(p: Props) {
     const inBar = layout.filter((b) => x >= b.x0 && x <= b.x1);
     if (!inBar.length) return;
     const bar = inBar.reduce((a, b) => (Math.abs(midY(b) - y) < Math.abs(midY(a) - y) ? b : a));
-    const staff = bar.staves.reduce((a, s) => (Math.abs(s.top + 20 - y) < Math.abs(a.top + 20 - y) ? s : a));
-    const writtenPitch = pitchAtStaff((y - staff.top) / 5, staff.clef, fifths);
-    const start = snapTime(grid, timeAt(bar, x), LENGTHS.find((l) => l.id === len)!.quarters, swingRatio);
-    place(start, writtenPitch - inst.semitones, e.shiftKey);
+    const staff = bar.staves.reduce((a, st) => (Math.abs(st.top + 20 - y) < Math.abs(a.top + 20 - y) ? st : a));
+    const halfSpaces = (y - staff.top) / 5;
+    const writtenPitch = withNextAcc(pitchAtStaff(halfSpaces, staff.clef, 0), pitchAtStaff(halfSpaces, staff.clef, fifths));
+    const start = snapTime(grid, timeAt(bar, x), baseQuarters, swingRatio);
+    place(start, writtenPitch - inst.semitones, e.shiftKey, accSpell());
   };
 
   useEffect(() => {
@@ -444,11 +541,10 @@ export function SheetView(p: Props) {
         e.stopPropagation();
       };
       if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "z") {
-        const prev = history.current.pop();
-        if (prev) {
-          p.onNotesChange(prev);
-          setSel(null);
-        }
+        // On a Mac the menu bar's Undo sends its own event; leave the real keypress to it.
+        if (menuOwnsUndo(e)) return;
+        if (e.shiftKey) redo();
+        else undo();
         return done();
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -458,9 +554,10 @@ export function SheetView(p: Props) {
         return done();
       }
       if (/^[a-g]$/i.test(k)) {
-        const before = sel ?? [...p.notes].reverse().find((n) => n.start < insertAt() - 1e-3);
+        const before = sel ?? [...latest.current].reverse().find((n) => n.start < insertAt() - 1e-3);
         const near = before ? before.pitch + inst.semitones : clef === "bass" ? 50 : 71;
-        place(insertAt(), letterPitch(k, near, fifths) - inst.semitones, e.shiftKey);
+        const w = withNextAcc(letterPitch(k, near, 0), letterPitch(k, near, fifths));
+        place(insertAt(), w - inst.semitones, e.shiftKey, accSpell());
         return done();
       }
       const lengthKey = LENGTHS.find((l) => l.key === k);
@@ -468,7 +565,7 @@ export function SheetView(p: Props) {
         setLen(lengthKey.id);
         if (sel && !justWrote.current) {
           const end = advance(grid, sel.start, lengthKey.quarters * (dotted ? 1.5 : 1), swingRatio);
-          const { notes, note } = setLength(p.notes, sel, end);
+          const { notes, note } = setLength(latest.current, sel, end);
           commit(notes, note, end);
         }
         return done();
@@ -480,22 +577,25 @@ export function SheetView(p: Props) {
       if (k === "0") {
         const at = insertAt();
         const end = advance(grid, at, quarters, swingRatio);
-        commit(clear(p.notes, at, end), null, end);
+        commit(clear(latest.current, at, end), null, end);
         return done();
       }
       if ((k === "ArrowUp" || k === "ArrowDown") && sel) {
-        const step = (k === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 12 : 1);
-        const note = { ...sel, pitch: Math.max(21, Math.min(108, sel.pitch + step)) };
+        const up = k === "ArrowUp";
+        const note: TimedNote = { ...sel, pitch: Math.max(21, Math.min(108, sel.pitch + (up ? 1 : -1) * (e.shiftKey ? 12 : 1))) };
+        // Raised notes are spelled as sharps, lowered ones as flats (an octave keeps the spelling).
+        if (!e.shiftKey) note.spell = up ? 1 : -1;
         commit(
-          p.notes.map((n) => (n === sel ? note : n)),
+          latest.current.map((n) => (n === sel ? note : n)),
           note,
           cursor,
         );
+        justWrote.current = false;
         p.onPreview(note.pitch);
         return done();
       }
       if (k === "ArrowLeft" || k === "ArrowRight") {
-        const order = [...p.notes].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+        const order = [...latest.current].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
         if (sel) {
           const i = order.indexOf(sel);
           const next = order[i + (k === "ArrowRight" ? 1 : -1)];
@@ -512,7 +612,7 @@ export function SheetView(p: Props) {
       }
       if ((k === "Backspace" || k === "Delete") && sel) {
         commit(
-          p.notes.filter((n) => n !== sel),
+          latest.current.filter((n) => n !== sel),
           null,
           sel.start,
         );
@@ -576,7 +676,7 @@ export function SheetView(p: Props) {
         : null;
 
   return (
-    <section className={`sheet-pane ${p.dock === "right" ? "dock-right" : ""}`} style={p.dock === "right" ? undefined : { height: p.height }} aria-label="Lead sheet">
+    <section className={`sheet-pane ${p.dock === "right" ? "dock-right" : ""} ${editing ? "with-tools" : ""}`} style={p.dock === "right" ? undefined : { height: p.height }} aria-label="Lead sheet">
       <div className="sheet-resize" onPointerDown={startResize} title="Drag to resize" />
       <header className="sheet-head">
         <button
@@ -589,6 +689,11 @@ export function SheetView(p: Props) {
           {p.soloPlaying ? <PauseIcon /> : <PlayIcon />}
         </button>
         <span className="sheet-title">{p.label ?? "Lead sheet"}</span>
+        {p.onNewSheet && !guessed && p.notes.length > 0 && (
+          <button className="tool" onClick={p.onNewSheet} title="Start a blank sheet over the cycle (or four bars from the playhead)">
+            New sheet
+          </button>
+        )}
         {p.editable && !guessed && (
           <button className={`tool ${editing ? "on" : ""}`} onClick={() => p.onEditing(!editing)} title={editing ? "Stop editing (Esc)" : "Edit the notes on the staff"}>
             {editing ? "Done" : "Edit"}
@@ -745,8 +850,36 @@ export function SheetView(p: Props) {
               <span className="glyph">{"\uE1E7"}</span>
             </button>
           </div>
+          <div className="note-lengths" role="group" aria-label="Accidentals">
+            {([1, -1, 0] as const).map((a) => (
+              <button
+                key={a}
+                className={nextAcc === a ? "on" : ""}
+                onClick={() => accidental(a)}
+                title={`${a === 1 ? "Sharp" : a === -1 ? "Flat" : "Natural"}: on the selected note, or the next one you write`}
+              >
+                <span className="glyph acc">{a === 1 ? "\uE262" : a === -1 ? "\uE260" : "\uE261"}</span>
+              </button>
+            ))}
+          </div>
+          <div className="sheet-tool-group">
+            <button className="tool" onClick={undo} disabled={history.current.length === 0} title="Undo (⌘Z)">
+              Undo
+            </button>
+            <button className="tool" onClick={redo} disabled={future.current.length === 0} title="Redo (⇧⌘Z)">
+              Redo
+            </button>
+          </div>
+          <div className="sheet-tool-group">
+            <button className="tool" onClick={addBar} title="Add a bar at the end">
+              + Bar
+            </button>
+            <button className="tool" onClick={dropBar} disabled={!canDropBar} title={canDropBar ? "Remove the last bar" : "Only an empty last bar can be removed"}>
+              − Bar
+            </button>
+          </div>
           <span className="insp-hint">
-            Click the staff to write a note (⇧ adds to a chord). Type A–G for the next note, ↑↓ to change pitch (⇧ for an octave), 3–7 for length, 0 for a rest, ⌫ to delete, ⌘Z to undo.
+            Click the staff, play your MIDI keyboard, or type A–G to write notes. ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave), 3–7 length, 0 rest, ⌫ delete.
           </span>
         </div>
       )}

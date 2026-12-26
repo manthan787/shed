@@ -45,9 +45,11 @@ pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
         .separator()
         .close_window()
         .build()?;
+    // Undo and Redo go to Shed (sheet edits, deleted takes); text fields get
+    // the browser's own undo from the UI when they have focus.
     let edit = SubmenuBuilder::new(h, "Edit")
-        .undo()
-        .redo()
+        .item(&item("undo", "Undo", Some("CmdOrCtrl+Z"))?)
+        .item(&item("redo", "Redo", Some("Shift+CmdOrCtrl+Z"))?)
         .separator()
         .cut()
         .copy()

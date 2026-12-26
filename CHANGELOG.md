@@ -4,7 +4,11 @@
 
 **Write and edit the lead sheet**
 - **Edit** on the lead sheet lets you change the notes right on the staff: click to write a note where you click, type **A–G** for the next note, **↑↓** to change pitch, **3–7** for the length (16th to whole), **.** for dotted, **0** for a rest, **⌫** to delete and **⌘Z** to undo. Edits go back into the take or lick, so playback, practice and export all follow
-- **New blank sheet** starts an empty sheet over the cycle (or four bars from the playhead), so you can write a line without recording it first
+- **Play your MIDI keyboard** while editing to write notes at the cursor; notes played together become a chord
+- **Accidentals**: ♯ ♭ ♮ on the selected note or the next one you write, and ↑ spells a raised note as a sharp, ↓ a lowered one as a flat
+- **Undo and Redo** buttons (and ⌘Z / ⇧⌘Z, now also from the Edit menu on the Mac), and **+ Bar / − Bar** to add a bar or drop an empty last one
+- **Write notes** in the sidebar's Takes section, **New sheet** in the lead sheet header, or **New blank sheet** on an empty lead sheet starts an empty sheet over the cycle (or four bars from the playhead), so you can write a line without recording it first
+- Beams don't tilt steeply over wide leaps, and the note palette no longer overlaps the lead sheet header
 - **Play** in the lead sheet header plays just the written notes on Shed's piano, with the recording muted, at the current speed and key
 - **Solo notes** next to **Hear notes** does the same from the sidebar; the track shows the recording dimmed while it's muted
 - The lead sheet can sit in a **column on the right** instead of below the track: use the dock button in its header, or Settings

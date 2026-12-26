@@ -38,6 +38,10 @@ interface Props {
   assessments: Map<string, { lick: Lick; result: Assessment }>;
   /** Pick a mode; picking the current one turns it off. */
   onNotesMode: (m: "with" | "solo") => void;
+  /** Start a blank lead sheet to write notes on. */
+  onNewSheet?: () => void;
+  /** There's a tempo to write on. */
+  canWrite: boolean;
   onExportLick: (l: Lick) => void;
   onCloseLick: () => void;
   /** The Tempo section, rendered after Cycle. */
@@ -236,9 +240,20 @@ function NotesSection(p: Props) {
   return (
     <Section id="notes" title="Takes" value={p.takes.length ? String(p.takes.length) : "None"}>
       {p.takes.length === 0 ? (
-        <p className="insp-hint">
-          {p.recording ? "Recording. Each pass of the cycle becomes a take." : "Press R and play along. Each pass of the cycle becomes a take you can keep as a lick."}
-        </p>
+        <>
+          <p className="insp-hint">
+            {p.recording
+              ? "Recording. Each pass of the cycle becomes a take."
+              : "Press R and play along: each pass of the cycle becomes a take. Or write the notes yourself on a blank sheet."}
+          </p>
+          {!p.recording && p.onNewSheet && (
+            <div className="btn-row">
+              <button onClick={p.onNewSheet} disabled={!p.canWrite} title={p.canWrite ? "A blank lead sheet over the cycle (or four bars from the playhead)" : "Set a tempo first: notes are written on its beats"}>
+                Write notes
+              </button>
+            </div>
+          )}
+        </>
       ) : (
         <>
           <ul className="takes">
@@ -272,6 +287,13 @@ function NotesSection(p: Props) {
           <div className="btn-row">
             <NotesButtons mode={p.notesMode} onMode={p.onNotesMode} what="take" disabled={!p.selectedTake} />
           </div>
+          {p.onNewSheet && !p.recording && (
+            <div className="btn-row">
+              <button onClick={p.onNewSheet} disabled={!p.canWrite} title={p.canWrite ? "A blank lead sheet over the cycle (or four bars from the playhead)" : "Set a tempo first: notes are written on its beats"}>
+                Write notes
+              </button>
+            </div>
+          )}
           <button className="link-btn" onClick={p.onClearTakes}>
             Clear takes
           </button>

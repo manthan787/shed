@@ -104,6 +104,8 @@ export interface NoteValue {
   quarters: number;
   /** The played notes this value starts (its first piece only), for editing. */
   src?: TimedNote[];
+  /** Sharp or flat spelling asked for, by pitch (notes outside the key). */
+  prefer?: Record<number, 1 | -1>;
 }
 
 export interface Measure {
@@ -188,6 +190,7 @@ interface Event {
   e: number;
   pitches: number[];
   src: TimedNote[];
+  prefer?: Record<number, 1 | -1>;
 }
 
 /**
@@ -278,7 +281,8 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
       if (!last.pitches.includes(n.pitch)) last.pitches.push(n.pitch);
       last.e = Math.max(last.e, e);
       last.src.push(n);
-    } else events.push({ s, e, pitches: [n.pitch], src: [n] });
+      if (n.spell) last.prefer = { ...last.prefer, [n.pitch]: n.spell };
+    } else events.push({ s, e, pitches: [n.pitch], src: [n], ...(n.spell && { prefer: { [n.pitch]: n.spell } }) });
   }
   events.forEach((ev, k) => {
     const next = events[k + 1];
@@ -301,14 +305,14 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
     const values: NoteValue[] = [];
 
     // Pieces of notes and rests within the bar, in steps relative to b0.
-    const pieces: { p0: number; p1: number; pitches: number[] | null; tieOut: boolean; src?: TimedNote[] }[] = [];
+    const pieces: { p0: number; p1: number; pitches: number[] | null; tieOut: boolean; src?: TimedNote[]; prefer?: Record<number, 1 | -1> }[] = [];
     let cursor = 0;
     for (const ev of events) {
       if (ev.e <= b0 || ev.s >= b1) continue;
       const p0 = Math.max(ev.s, b0) - b0;
       const p1 = Math.min(ev.e, b1) - b0;
       if (p0 > cursor) pieces.push({ p0: cursor, p1: p0, pitches: null, tieOut: false });
-      pieces.push({ p0, p1, pitches: ev.pitches, tieOut: ev.e > b1, src: ev.s >= b0 ? ev.src : undefined });
+      pieces.push({ p0, p1, pitches: ev.pitches, tieOut: ev.e > b1, src: ev.s >= b0 ? ev.src : undefined, prefer: ev.prefer });
       cursor = p1;
     }
     if (cursor < b1 - b0) pieces.push({ p0: cursor, p1: b1 - b0, pitches: null, tieOut: false });
@@ -333,6 +337,7 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
             end: bar.start + t1 * stepSecs,
             quarters,
             ...(pc.src && q0 === pc.p0 && { src: pc.src }),
+            ...(pc.prefer && { prefer: pc.prefer }),
           });
         if (tripletPart) {
           // One or two triplet slots: a triplet eighth or quarter.
@@ -383,14 +388,25 @@ function splitPiece(p0: number, p1: number, S: number, beats: number): [number, 
 
 // ---------- Pitch spelling ----------
 
-/** Spell a pitch in a key (default C, where chromatic notes take flats, as jazz charts usually do). */
-export function spell(pitch: number, fifths = 0, minor = false): { step: string; alter: number; octave: number } {
+/**
+ * Spell a pitch in a key (default C, where chromatic notes take flats, as
+ * jazz charts usually do). `prefer` asks for a sharp (1) or flat (−1) on a
+ * black-key pitch, as chosen while editing.
+ */
+export function spell(pitch: number, fifths = 0, minor = false, prefer?: 1 | -1): { step: string; alter: number; octave: number } {
+  const pc = ((pitch % 12) + 12) % 12;
+  const WHITE = [0, 2, 4, 5, 7, 9, 11];
+  if (prefer && !WHITE.includes(pc)) {
+    const letterPc = (pc - prefer + 12) % 12;
+    const step = "cdefgab"[WHITE.indexOf(letterPc)];
+    return { step, alter: prefer, octave: Math.floor((pitch - prefer) / 12) - 1 };
+  }
   return spellIn(pitch, fifths, minor);
 }
 
 /** VexFlow key, e.g. "bb/4" or "f#/5". */
-export const vexKey = (pitch: number, fifths = 0, minor = false) => {
-  const s = spellIn(pitch, fifths, minor);
+export const vexKey = (pitch: number, fifths = 0, minor = false, prefer?: 1 | -1) => {
+  const s = spell(pitch, fifths, minor, prefer);
   return `${s.step}${s.alter > 0 ? "#".repeat(s.alter) : "b".repeat(-s.alter)}/${s.octave}`;
 };
 
@@ -597,7 +613,7 @@ export function toMusicXml(
           if (j > 0) out("        <chord/>");
           if (p === null) out("        <rest/>");
           else {
-            const s = spell(p, fifths, opts.minor);
+            const s = spell(p, fifths, opts.minor, v.prefer?.[p]);
             out(`        <pitch><step>${s.step.toUpperCase()}</step>${s.alter ? `<alter>${s.alter}</alter>` : ""}<octave>${s.octave}</octave></pitch>`);
           }
           out(`        <duration>${dur}</duration>`);

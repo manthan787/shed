@@ -71,6 +71,8 @@ export interface TimedNote {
   velocity: number;
   /** Heard through a microphone without a clear pitch: counts for timing only. */
   unpitched?: boolean;
+  /** Written as a sharp (1) or a flat (−1) when it's outside the key (set while editing the sheet). */
+  spell?: 1 | -1;
 }
 
 /** A note heard through the microphone, on the recording's timeline. */

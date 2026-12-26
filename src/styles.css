@@ -3011,3 +3011,22 @@ button.link.danger:hover {
 .sheet-pane.dock-right .sheet-tools {
   flex-wrap: wrap;
 }
+/* The note palette gets its own row, between the header and the staff. */
+.sheet-pane.with-tools {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.note-lengths .glyph.acc {
+  font-size: 20px;
+  transform: translateY(0);
+}
+.sheet-tool-group {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.sheet-tool-group .tool {
+  padding: 4px 8px;
+}
+.sheet-tools .insp-hint {
+  min-width: 200px;
+}
