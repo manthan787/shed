@@ -12,7 +12,7 @@
 - Printing (and Save as PDF) lays the lead sheet out on real pages with Verovio, a music engraver bundled into Shed: proper spacing, beams, line and page breaks, and chord symbols. Lines used to be cut off at the right edge.
 - MusicXML exports include beams.
 - Rests are stops on the lead sheet: ←→ land on them and clicking one picks it. The rest lights up and takes the palette's length, so typing a note replaces it.
-- **Edit** on the lead sheet lets you change the notes right on the staff: click to write a note where you click, type **A–G** for the next note, **↑↓** to change pitch, **3–7** for the length (16th to whole), **.** for dotted, **0** for a rest, **⌫** to delete and **⌘Z** to undo. Edits go back into the take or lick, so playback, practice and export all follow
+- **Edit** on the lead sheet lets you change the notes right on the staff: double-click to write a note where you click, type **A–G** for the next note, **↑↓** to change pitch, **3–7** for the length (16th to whole), **.** for dotted, **0** for a rest, **⌫** to delete and **⌘Z** to undo. Edits go back into the take or lick, so playback, practice and export all follow
 - **Triplets** (T) and a **rest** button: triplet 8ths, quarters or halves, and a rest at the caret or in place of the selected note. Quarter-note triplets read as quarter triplets over two beats, played or written
 - **⌫** deletes the note before the caret (or the selected note, then selects the one before it)
 - **Play your MIDI keyboard** while editing to write notes at the cursor; notes played together become a chord

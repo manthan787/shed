@@ -152,4 +152,6 @@ Contributions are welcome, especially from musicians. See [CONTRIBUTING.md](CONT
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
 
+Printed sheets are engraved by [Verovio](https://www.verovio.org) (LGPL-3.0), bundled unmodified as its own module; on-screen notation uses [VexFlow](https://vexflow.com) (MIT).
+
 Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in this work, as defined in the Apache-2.0 license, is dual licensed as above, without any additional terms or conditions.
