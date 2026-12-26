@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+**Lead sheet bars start at your cycle**
+- The lead sheet now counts bars from the start of the cycle (a lick's cycle, or the one you recorded a take over), so the first beat of a lick is written as beat 1 even when an intro or pickup throws the song's bar lines off. The tempo still comes from the song. **Bars → Song's bars** in the lead sheet header goes back to the song's bar numbers
+
 **Google Drive sync, built in**
 - **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
 - Shed only asks for access to files it creates: it can't see anything else in your Drive
