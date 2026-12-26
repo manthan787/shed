@@ -389,6 +389,8 @@ export function SheetView(p: Props) {
   const editing = p.editing && p.editable && !guessed;
   const [len, setLen] = useState<LengthId>("8");
   const [dotted, setDotted] = useState(false);
+  /** Triplets: three in the time of two (8ths, quarters or halves). */
+  const [triplet, setTriplet] = useState(false);
   /** An accidental for the next note written (♯ 1, ♭ −1, ♮ 0), or none. */
   const [nextAcc, setNextAcc] = useState<1 | -1 | 0 | null>(null);
   /** The selected note (one of p.notes) and where the next typed note goes. */
@@ -413,8 +415,13 @@ export function SheetView(p: Props) {
     if (!editing) setSel(null);
   }, [editing]);
   const baseQuarters = LENGTHS.find((l) => l.id === len)!.quarters;
-  const quarters = baseQuarters * (dotted ? 1.5 : 1);
+  const tripletOk = len === "8" || len === "q" || len === "h";
+  const inTriplet = triplet && tripletOk;
+  const lengthOf = (q: number) => q * (dotted ? 1.5 : 1) * (inTriplet ? 2 / 3 : 1);
+  const quarters = lengthOf(baseQuarters);
   const swingRatio = p.feel === "swing8" ? (sheet.swing ?? 2 / 3) : null;
+  /** Triplets are placed literally (a swung "and" would sit on the third triplet). */
+  const tSwing = inTriplet ? null : swingRatio;
   /** The played note behind a written one (they differ when transposed for an instrument). */
   const original = (w: TimedNote) => {
     const i = written.indexOf(w);
@@ -447,7 +454,7 @@ export function SheetView(p: Props) {
   };
   /** Write `pitch` (concert) at `start` with the palette's length; `spell` keeps a chosen sharp or flat. */
   const place = (start: number, pitch: number, chord = false, spell?: 1 | -1) => {
-    const end = advance(grid, start, quarters, swingRatio);
+    const end = advance(grid, start, quarters, tSwing);
     const res = writeNote(latest.current, start, end, pitch, chord);
     const note = spell ? { ...res.note, spell } : res.note;
     commit(spell ? res.notes.map((n) => (n === res.note ? note : n)) : res.notes, note, end);
@@ -485,6 +492,27 @@ export function SheetView(p: Props) {
   const accidental = (acc: 1 | -1 | 0) => {
     if (sel && !justWrote) setAccidental(sel, acc);
     else setNextAcc((cur) => (cur === acc ? null : acc));
+  };
+
+  /** A rest: the picked note (and its chord) becomes one, or one goes in at the caret. */
+  const writeRest = () => {
+    if (sel && !justWrote) {
+      const at = sel.start;
+      commit(
+        latest.current.filter((n) => Math.abs(n.start - at) > 1e-3),
+        null,
+        advance(grid, at, noteQuarters(sel), swingRatio),
+      );
+      return;
+    }
+    const at = insertAt();
+    const end = advance(grid, at, quarters, tSwing);
+    commit(clear(latest.current, at, end), null, end);
+  };
+  const toggleTriplet = () => {
+    if (!tripletOk) setLen("8");
+    setTriplet((t) => !(t && tripletOk));
+    setDotted(false);
   };
 
   // Notes played on a MIDI keyboard (or musical typing) go in at the cursor; played together, a chord.
@@ -549,7 +577,7 @@ export function SheetView(p: Props) {
       return;
     }
     const writtenPitch = withNextAcc(pitchAtStaff(halfSpaces, staff.clef, 0), pitchAtStaff(halfSpaces, staff.clef, fifths));
-    const start = snapTime(grid, timeAt(bar, x), baseQuarters, swingRatio);
+    const start = snapTime(grid, timeAt(bar, x), inTriplet ? baseQuarters * (2 / 3) : baseQuarters, tSwing);
     place(start, writtenPitch - inst.semitones, e.shiftKey, accSpell());
   };
 
@@ -587,7 +615,7 @@ export function SheetView(p: Props) {
       if (lengthKey) {
         setLen(lengthKey.id);
         if (sel && !justWrote) {
-          const end = advance(grid, sel.start, lengthKey.quarters * (dotted ? 1.5 : 1), swingRatio);
+          const end = advance(grid, sel.start, lengthOf(lengthKey.quarters), tSwing);
           const { notes, note } = setLength(latest.current, sel, end);
           commit(notes, note, end);
         }
@@ -598,9 +626,11 @@ export function SheetView(p: Props) {
         return done();
       }
       if (k === "0") {
-        const at = insertAt();
-        const end = advance(grid, at, quarters, swingRatio);
-        commit(clear(latest.current, at, end), null, end);
+        writeRest();
+        return done();
+      }
+      if (k === "t" || k === "T") {
+        toggleTriplet();
         return done();
       }
       if ((k === "ArrowUp" || k === "ArrowDown") && sel) {
@@ -637,7 +667,7 @@ export function SheetView(p: Props) {
         } else if (right) {
           // Past the last note: the caret moves on to the empty beats.
           setSel(null);
-          setCursor(advance(grid, insertAt(), quarters, swingRatio));
+          setCursor(advance(grid, insertAt(), quarters, tSwing));
         }
         return done();
       }
@@ -889,8 +919,23 @@ export function SheetView(p: Props) {
                 <span className={`glyph ${l.id === "w" ? "" : "stem"}`}>{GLYPHS[l.id]}</span>
               </button>
             ))}
-            <button role="checkbox" aria-checked={dotted} className={dotted ? "on" : ""} onClick={() => setDotted((d) => !d)} title="Dotted (.)">
+            <button
+              role="checkbox"
+              aria-checked={dotted}
+              className={dotted ? "on" : ""}
+              onClick={() => {
+                setDotted((d) => !d);
+                setTriplet(false);
+              }}
+              title="Dotted (.)"
+            >
               <span className="glyph">{"\uE1E7"}</span>
+            </button>
+            <button role="checkbox" aria-checked={inTriplet} className={`triplet ${inTriplet ? "on" : ""}`} onClick={toggleTriplet} title="Triplet: three in the time of two (T)">
+              <span className="glyph tuplet">{"\uE883"}</span>
+            </button>
+            <button className="rest" onClick={writeRest} title="Rest (0): at the caret, or in place of the selected note">
+              <span className="glyph">{REST_GLYPHS[len]}</span>
             </button>
           </div>
           <div className="note-lengths" role="group" aria-label="Accidentals">
@@ -921,8 +966,8 @@ export function SheetView(p: Props) {
               − Bar
             </button>
           </div>
-          <span className="insp-hint" title="Click the staff (⇧ adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · 0 rest · ⌫ delete · ⌘Z undo · Esc done">
-            Click the staff, play MIDI, or type A–G. ←→ move, ↑↓ pitch, 3–7 length.
+          <span className="insp-hint" title="Click the staff (⇧ adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · T triplet · 0 rest · ⌫ delete · ⌘Z undo · Esc done">
+            Click the staff, play MIDI, or type A–G. ←→ move, ↑↓ pitch, 3–7 length, T triplet, 0 rest.
           </span>
         </div>
       )}
@@ -1062,6 +1107,7 @@ const b0 = (b: BarLayout) => b.chordY ?? b.y - 26;
 
 /** Note-length glyphs in Bravura (SMuFL): 16th, 8th, quarter, half, whole. */
 const GLYPHS: Record<LengthId, string> = { "16": "\uE1D9", "8": "\uE1D7", q: "\uE1D5", h: "\uE1D3", w: "\uE1D2" };
+const REST_GLYPHS: Record<LengthId, string> = { "16": "\uE4E7", "8": "\uE4E6", q: "\uE4E5", h: "\uE4E4", w: "\uE4E3" };
 
 /** The middle of a bar's staves, for picking the line a click is on. */
 const midY = (b: BarLayout) => (b.staves[0].top + b.staves[b.staves.length - 1].top) / 2 + 20;

@@ -3103,3 +3103,15 @@ button.link.danger:hover {
 .sheet-edit.on:hover:not(:disabled) {
   background: #5d99ff;
 }
+/* The tuplet 3 and rests sit on the baseline: drop them by half their height. */
+.note-lengths .glyph.tuplet {
+  font-size: 30px;
+  transform: translateY(6px);
+}
+.note-lengths .rest .glyph {
+  font-size: 24px;
+  transform: translateY(2px);
+}
+.note-lengths .triplet {
+  margin-left: 4px;
+}
