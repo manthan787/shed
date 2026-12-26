@@ -28,7 +28,8 @@ const GROUPS: [string, [string, string][]][] = [
     ["⌘K", "Musical typing: A–' play notes, Z X change octave"],
   ]],
   ["Writing on the lead sheet (Edit)", [
-    ["Click the staff", "Write a note there (⇧-click adds to a chord)"],
+    ["Click", "Select a note, or put the caret on that beat"],
+    ["Double-click the staff", "Write a note there (⇧-click adds to a chord)"],
     ["A – G", "Write the next note (⇧ adds to a chord)"],
     ["↑ ↓", "Raise or lower the selected note (⇧ for an octave)"],
     ["← →", "Select the previous or next note"],

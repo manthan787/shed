@@ -657,41 +657,62 @@ export function SheetView(p: Props) {
   };
 
   // Clicking the staff: select a note, or write one where you click.
-  const editClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const hit = (e.target as Element).closest(".sn");
-    if (hit) {
-      const d = drawn.current.find((x) => x.el === hit || x.el.contains(hit));
-      const w = d?.v.src?.[0];
-      const n = w ? original(w) : null;
-      if (n) {
-        pick(n);
-        return;
-      }
-    }
-    const restHit = (e.target as Element).closest(".sr");
-    if (restHit) {
-      const r = restsDrawn.current.find((x) => x.el === restHit || x.el.contains(restHit));
-      if (r) {
-        pickRest(r.v);
-        return;
-      }
-    }
+  // Clicking the staff selects: a note picks it, a rest or empty beat moves the caret there.
+  // Double-click (or ⇧-click, adding to a chord) writes a note at the pitch clicked.
+  const staffAt = (e: React.MouseEvent<HTMLDivElement>) => {
     const host = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - host.left;
     const y = e.clientY - host.top;
     const inBar = layout.filter((b) => x >= b.x0 && x <= b.x1);
-    if (!inBar.length) return;
+    if (!inBar.length) return null;
     const bar = inBar.reduce((a, b) => (Math.abs(midY(b) - y) < Math.abs(midY(a) - y) ? b : a));
     const staff = bar.staves.reduce((a, st) => (Math.abs(st.top + 20 - y) < Math.abs(a.top + 20 - y) ? st : a));
     const halfSpaces = (y - staff.top) / 5;
-    // Only on the staff or a few ledger lines off it; elsewhere a click just deselects.
-    if (halfSpaces < -7 || halfSpaces > 15) {
+    // Only on the staff or a few ledger lines off it (above is for chords).
+    if (halfSpaces < -7 || halfSpaces > 15) return null;
+    return { bar, staff, halfSpaces, x };
+  };
+  const writeAtClick = (e: React.MouseEvent<HTMLDivElement>, chord: boolean) => {
+    const at = staffAt(e);
+    if (!at) return;
+    const { bar, staff, halfSpaces, x } = at;
+    const writtenPitch = withNextAcc(pitchAtStaff(halfSpaces, staff.clef, 0), pitchAtStaff(halfSpaces, staff.clef, fifths));
+    const start = snapTime(grid, timeAt(bar, x), inTriplet ? baseQuarters * (2 / 3) : baseQuarters, tSwing);
+    place(start, writtenPitch - inst.semitones, chord, accSpell());
+  };
+  const editClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.detail > 1) return; // the double-click writes
+    if (e.shiftKey) return writeAtClick(e, true);
+    const noteOf = (v: NoteValue | undefined) => {
+      const w = v?.src?.[0];
+      return w ? original(w) : null;
+    };
+    const hit = (e.target as Element).closest(".sn");
+    const hitNote = hit ? noteOf(drawn.current.find((x) => x.el === hit || x.el.contains(hit))?.v) : null;
+    if (hitNote) return pick(hitNote);
+    const at = staffAt(e);
+    if (!at) {
       setSel(null);
       return;
     }
-    const writtenPitch = withNextAcc(pitchAtStaff(halfSpaces, staff.clef, 0), pitchAtStaff(halfSpaces, staff.clef, fifths));
-    const start = snapTime(grid, timeAt(bar, x), inTriplet ? baseQuarters * (2 / 3) : baseQuarters, tSwing);
-    place(start, writtenPitch - inst.semitones, e.shiftKey, accSpell());
+    // Whatever sits at that point of the bar (a little leeway left of a notehead).
+    const t = timeAt(at.bar, at.x + 8);
+    const under = (list: { v: NoteValue }[]) => list.find(({ v }) => t >= v.time - 1e-3 && t < v.end - 1e-3)?.v;
+    const n = noteOf(under(drawn.current));
+    if (n) return pick(n);
+    const r = under(restsDrawn.current);
+    const q = inTriplet ? baseQuarters * (2 / 3) : baseQuarters;
+    const t0 = timeAt(at.bar, at.x);
+    // The beat (of the palette's length) the click falls in.
+    let c = snapTime(grid, t0 - (advance(grid, t0, q, null) - t0) / 2, q, tSwing);
+    if (r) {
+      const from = snapTime(grid, r.time, 1 / 12, swingRatio);
+      if (c <= from + 1e-3) return pickRest(r);
+      c = Math.min(c, r.end - 1e-3);
+    }
+    setJustWrote(false);
+    setSel(null);
+    setCursor(c);
   };
 
   useEffect(() => {
@@ -809,9 +830,9 @@ export function SheetView(p: Props) {
     const r = editing && !(sel && !justWrote) ? restAt(cursor) : undefined;
     for (const d of restsDrawn.current) d.el.classList.toggle("sel", !!r && d.v === r);
   });
-  // The caret shows where the next note goes; hidden while a note is picked (it goes after that note).
+  // The caret shows where the next note goes (after a picked note, too).
   // On a rest the rest itself lights up instead.
-  const caretShown = editing && cursor !== null && !(sel && !justWrote) && !restAt(cursor);
+  const caretShown = editing && cursor !== null && !(!(sel && !justWrote) && restAt(cursor));
   const lastBar = layout[layout.length - 1];
   const cursorBar = caretShown ? (layout.find((b) => cursor! >= b.start - 1e-3 && cursor! < b.end - 1e-3) ?? (lastBar && cursor! >= lastBar.end - 1e-3 ? lastBar : null)) : null;
   /** Past the last bar the caret waits at its end (the next note adds a bar). */
@@ -1090,8 +1111,8 @@ export function SheetView(p: Props) {
               − Bar
             </button>
           </div>
-          <span className="insp-hint" title="Click the staff (⇧ adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · T triplet · 0 rest · ⌫ delete · ⌘Z undo · Esc done">
-            Click the staff, play MIDI, or type A–G. ←→ move, ↑↓ pitch, 3–7 length, T triplet, 0 rest.
+          <span className="insp-hint" title="Click a note to select it, or a beat to put the caret there · Double-click the staff to write a note (⇧-click adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · T triplet · 0 rest · ⌫ delete · ⌘Z undo · Esc done">
+            Click to place the caret, double-click to write, or play MIDI / type A–G. ←→ move, ↑↓ pitch, 3–7 length, T triplet, 0 rest.
           </span>
         </div>
       )}
@@ -1129,7 +1150,7 @@ export function SheetView(p: Props) {
                 </button>
               </p>
             )}
-            <div className={`sheet-score ${editing ? "editing" : ""}`} onClick={editing ? editClick : undefined}>
+            <div className={`sheet-score ${editing ? "editing" : ""}`} onClick={editing ? editClick : undefined} onDoubleClick={editing ? (e) => !e.shiftKey && writeAtClick(e, false) : undefined}>
               {cursorBar && cursor !== null && (
                 <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} className="sheet-cursor" style={{ left: caretX, top: cursorBar.y - 10, height: cursorBar.staves[cursorBar.staves.length - 1].top - cursorBar.y + 60 }} />
               )}

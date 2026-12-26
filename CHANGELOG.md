@@ -3,6 +3,7 @@
 ## Unreleased
 
 **Write and edit the lead sheet**
+- Clicking the lead sheet selects instead of writing: a note (anywhere in its column) is picked, a rest or empty beat gets the caret. Double-click writes a note; ⇧-click still adds to a chord. The caret stays visible after a picked note, and the box on a rest shows exactly what the next note fills.
 - Rests are stops on the lead sheet: ←→ land on them and clicking one picks it. The rest lights up and takes the palette's length, so typing a note replaces it.
 - **Edit** on the lead sheet lets you change the notes right on the staff: click to write a note where you click, type **A–G** for the next note, **↑↓** to change pitch, **3–7** for the length (16th to whole), **.** for dotted, **0** for a rest, **⌫** to delete and **⌘Z** to undo. Edits go back into the take or lick, so playback, practice and export all follow
 - **Triplets** (T) and a **rest** button: triplet 8ths, quarters or halves, and a rest at the caret or in place of the selected note. Quarter-note triplets read as quarter triplets over two beats, played or written
