@@ -549,7 +549,8 @@ export function SheetView(p: Props) {
     setJustWrote(false);
     setSel(n);
     // A triplet length (⅓, ⅔ or 1⅓ quarters) shows as that length with the triplet on.
-    const trip = (["8", "q", "h"] as const).find((id) => {
+    // In swing a long eighth lasts as long as a quarter triplet: only notes written as triplets count there.
+    const trip = (n.triplet || swingRatio === null) && (["8", "q", "h"] as const).find((id) => {
       const end = advance(grid, n.start, (LENGTHS.find((l) => l.id === id)!.quarters * 2) / 3, null);
       return Math.abs(n.end - end) < 0.045 && Math.abs(n.end - advance(grid, n.start, noteQuarters(n), swingRatio)) > 0.02;
     });
