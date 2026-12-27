@@ -7,6 +7,8 @@
 - Shed only asks for access to files it creates: it can't see anything else in your Drive
 - Turned on once the app ships with its Google sign-in client; until then the option stays hidden
 
+## v0.6.7: Bar 1 at the cycle's start
+
 **Sheets on the track**
 - With **Bars: From cycle**, bar 1 starts exactly where the cycle starts, even when that's off the song's beat (a solo rarely starts on the tempo map's bar line). The sheet's bar lines are redrawn from there, on the lead sheet, inside its clip on the MIDI track, and on the waveform and ruler (**New sheet** starts a bar in the tempo map at the cycle's start, keeping the tempo: delete that tempo marker to undo it). Tapping **T** or detecting the tempo there changes only the tempo; bar 1 stays at the cycle's start. Before, a new sheet could start a bar early and your first notes landed before the cycle
 - Drag a take or sheet along the MIDI track to move it: its notes and bars move together, snapping to the beat (hold ⌥ to move freely)
