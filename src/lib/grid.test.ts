@@ -12,6 +12,7 @@ import {
   retime,
   splitAt,
   splitSection,
+  startBarAt,
   type Grid,
 } from "./grid";
 
@@ -162,5 +163,20 @@ describe("grid divisions", () => {
     // 120 BPM from 0: beats every 0.5 s; 1/8 adds the offbeats.
     const lines = divisionsBetween([seg(0, 120)], 0.6, 2, 60, "1/8", 400);
     expect(lines.map((t) => +t.toFixed(3))).toEqual([0.75, 1.25, 1.75]);
+  });
+});
+
+describe("startBarAt", () => {
+  const g: Grid = [seg(1, 120)];
+  it("starts a bar exactly at an off-beat time, keeping the tempo", () => {
+    const a = startBarAt(g, 4.2);
+    expect(a.map((s) => s.start)).toEqual([1, 4.2]);
+    expect(a[1].bpm).toBe(120);
+    expect(positionAt(a, 4.2, 60)).toMatchObject({ beat: 1 });
+    expect(positionAt(a, 4.7, 60)).toMatchObject({ beat: 2 });
+  });
+  it("leaves the grid alone before it or where a segment starts", () => {
+    expect(startBarAt(g, 0.5)).toBe(g);
+    expect(startBarAt(g, 1.01)).toBe(g);
   });
 });

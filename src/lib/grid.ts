@@ -220,6 +220,18 @@ export function splitSection(g: Grid, start: number, end: number, duration: numb
   return splitAt(grid, start, duration);
 }
 
+/**
+ * Start a bar exactly at `t` (a cycle's start, wherever it falls), carrying
+ * on the tempo in effect there: the bar lines from `t` on are redrawn from it.
+ * Unchanged outside the grid or when a segment already starts there.
+ */
+export function startBarAt(g: Grid, t: number): Grid {
+  const i = segmentIndexAt(g, t);
+  if (i < 0 || g.some((s) => Math.abs(s.start - t) < 0.02)) return g;
+  const base = g[i];
+  return sorted([...g, { id: newId(), start: t, bpm: base.bpm, beats: base.beats, unit: base.unit }]);
+}
+
 /** Make the beat nearest `t` the first beat of a bar. */
 export function makeDownbeat(g: Grid, t: number, duration: number): Grid {
   const i = segmentIndexAt(g, t);

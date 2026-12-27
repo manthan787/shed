@@ -67,6 +67,7 @@ import {
   type Grid,
   type GridDivision,
   anchorGrid,
+  startBarAt,
 } from "./lib/grid";
 import { Shortcuts } from "./components/Shortcuts";
 
@@ -1709,6 +1710,8 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
       const after = downbeats.filter((b) => b.time > first.time);
       region = { start: first.time, end: after[3]?.time ?? Math.min(duration, first.time + 8) };
     }
+    // The cycle's start is bar 1: the song's bar lines (on the waveform and the ruler) are redrawn from there too.
+    if (loop && (settings.sheetBars ?? "cycle") === "cycle") setGrid((g) => startBarAt(g, loop.start));
     const id = crypto.randomUUID();
     setTakes((ts) => [...ts, { id, index: Math.max(0, ...ts.map((t) => t.index)) + 1, notes: [], speed, source: "written", region: region! }]);
     setSelectedTake(id);
