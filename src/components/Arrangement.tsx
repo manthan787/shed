@@ -45,6 +45,8 @@ export interface MidiClip {
   verdicts?: (Verdict | "extra")[];
   /** Per ghost note, whether it was missed. */
   missed?: boolean[];
+  /** The clip's own bars (a sheet read from its cycle's start), drawn in place of the song's. */
+  grid?: Grid;
 }
 
 const VERDICT_COLOR: Record<Verdict | "extra", string> = {
@@ -683,6 +685,24 @@ export function Arrangement(props: Props) {
       ctx.fillStyle = clip.kind === "live" ? "#fff" : c.text;
       ctx.font = `600 10.5px ${font}`;
       ctx.fillText(clip.label, Math.max(x0, 0) + 6, mTop + mhead / 2 + 0.5);
+      // A sheet's own bars: lines through the clip and bar numbers in its header.
+      if (clip.grid) {
+        const beatPx = period(clip.grid[0]) / secsPerPx;
+        const labelEnd = Math.max(x0, 0) + 12 + ctx.measureText(clip.label).width;
+        for (const b of beatsBetween(clip.grid, span.start, Math.max(span.end, xToT(x0 + 72)) + 1e-3, duration)) {
+          const isBar = b.beat === 1;
+          if (!isBar && beatPx < 10) continue;
+          const x = Math.round(tToX(b.time)) + 0.5;
+          ctx.fillStyle = overlay(isBar ? 1 : 0.35);
+          ctx.fillRect(x - 0.5, mTop + mhead, 1, mH - mhead);
+          if (isBar && x + 4 > labelEnd && beatPx * clip.grid[0].beats >= 24) {
+            ctx.fillStyle = c.dim;
+            ctx.font = `500 10px ${font}`;
+            ctx.fillText(String(b.bar), x + 4, mTop + mhead / 2 + 0.5);
+            ctx.font = `600 10.5px ${font}`;
+          }
+        }
+      }
       if (clip.notes.length) {
         const pitches = [...clip.notes, ...(clip.ghost ?? [])].map((n) => n.pitch);
         let lo = Math.min(...pitches);
@@ -702,7 +722,7 @@ export function Arrangement(props: Props) {
         ctx.fillStyle = "rgba(255,255,255,0.07)";
         for (let p = lo; p <= hi; p++) if (p % 12 === 0) ctx.fillRect(x0, Math.round(yOfPitch(p) + rowH) - 0.5, x1 - x0, 1);
         // The grid through the notes, to see where each one lands.
-        for (const l of lines) {
+        for (const l of clip.grid ? [] : lines) {
           if (l.x < x0 || l.x > x1) continue;
           ctx.fillStyle = overlay(l.a);
           ctx.fillRect(l.x - 0.5, mTop + mhead, 1, mH - mhead);

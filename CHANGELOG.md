@@ -8,7 +8,7 @@
 - Turned on once the app ships with its Google sign-in client; until then the option stays hidden
 
 **Sheets on the track**
-- **New sheet** over a cycle that doesn't start exactly on a beat now starts on the nearest beat. Before, it started a bar early and your first notes landed before the cycle
+- With **Bars: From cycle**, bar 1 starts exactly where the cycle starts, even when that's off the song's beat (a solo rarely starts on the tempo map's bar line). The sheet's bar lines are redrawn from there, on the lead sheet and inside its clip on the MIDI track, with bar numbers. Before, a new sheet could start a bar early and your first notes landed before the cycle
 - Drag a take or sheet along the MIDI track to move it: its notes and bars move together, snapping to the beat (hold ⌥ to move freely)
 
 ## v0.6.6: Write on the lead sheet, a Licks page, and proper printing

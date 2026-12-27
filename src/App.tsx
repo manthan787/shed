@@ -66,7 +66,7 @@ import {
   GRID_DIVISIONS,
   type Grid,
   type GridDivision,
-  nearestBeat,
+  anchorGrid,
 } from "./lib/grid";
 import { Shortcuts } from "./components/Shortcuts";
 
@@ -939,7 +939,14 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     return first < loop.end && last > loop.start ? loop.start : null;
   })();
   // Every take is on the track; a lick or a recording in progress joins them on top.
-  const clips: MidiClip[] = clip && clip.kind !== "take" ? [...takeClips, clip] : takeClips;
+  // With bars read from the cycle, the sheet's clip shows its own bar lines: bar 1 at the cycle's start.
+  const sheetGrid =
+    clip && sheetAnchor !== null && grid.length > 0 && (settings.sheetBars ?? "cycle") === "cycle"
+      ? anchorGrid(grid, sheetAnchor, Math.min(sheetAnchor, ...clip.notes.map((n) => n.start)), duration)
+      : null;
+  const clips: MidiClip[] = (clip && clip.kind !== "take" ? [...takeClips, clip] : takeClips).map((k) =>
+    sheetGrid && k.id === clip?.id ? { ...k, grid: sheetGrid } : k,
+  );
   void liveTick;
 
   useEffect(() => {
@@ -1693,9 +1700,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   /** A blank sheet: an empty take over the cycle, or four bars from the bar at the playhead. */
   const newSheet = () => {
     if (!track || grid.length === 0) return;
-    // Bar 1 starts on the beat nearest the cycle's start, so a cycle dragged slightly off the beat doesn't add a bar.
-    const onBeat = (t: number) => nearestBeat(grid, t, duration)?.time ?? t;
-    let region = loop && { start: onBeat(loop.start), end: Math.max(onBeat(loop.end), onBeat(loop.start) + 0.5) };
+    let region = loop;
     if (!region) {
       const beats = beatsBetween(grid, Math.max(0, position - 8), Math.min(duration, position + 40), duration);
       const downbeats = beats.filter((b) => b.beat === 1);
