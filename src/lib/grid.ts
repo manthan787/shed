@@ -18,6 +18,8 @@ export interface TempoSegment {
   beats: number;
   /** Beat unit (the bottom number): 4 or 8, sometimes 2. */
   unit: number;
+  /** Its first downbeat was set by hand (a sheet's bar 1 at a cycle's start): tapping or detecting changes the tempo only. */
+  pinned?: boolean;
 }
 
 export type Grid = TempoSegment[];
@@ -167,7 +169,11 @@ export function retime(g: Grid, beat: number, periodSecs: number, duration: numb
     const sig = g[0] ? { beats: g[0].beats, unit: g[0].unit } : DEFAULT_SIG;
     return sorted([...g, { id: newId(), start: beat, bpm, ...sig }]);
   }
+  // Tapping a pinned bar from its start: the first tap can come a hair early.
+  const next = g[i + 1];
+  if (next?.pinned && next.start - beat < periodSecs * 0.75) return g.map((x, j) => (j === i + 1 ? { ...x, bpm } : x));
   const s = g[i];
+  if (s.pinned) return g.map((x, j) => (j === i ? { ...x, bpm } : x));
   const old = positionAt(g, beat, duration)!;
   // Which beat of the bar (0-based) the anchor was, rounding to the nearest.
   const inBar = (old.beat - 1 + (old.frac > 0.5 ? 1 : 0)) % s.beats;
@@ -227,9 +233,11 @@ export function splitSection(g: Grid, start: number, end: number, duration: numb
  */
 export function startBarAt(g: Grid, t: number): Grid {
   const i = segmentIndexAt(g, t);
-  if (i < 0 || g.some((s) => Math.abs(s.start - t) < 0.02)) return g;
+  if (i < 0) return g;
+  const at = g.find((s) => Math.abs(s.start - t) < 0.02);
+  if (at) return at.pinned ? g : g.map((s) => (s === at ? { ...s, pinned: true } : s));
   const base = g[i];
-  return sorted([...g, { id: newId(), start: t, bpm: base.bpm, beats: base.beats, unit: base.unit }]);
+  return sorted([...g, { id: newId(), start: t, bpm: base.bpm, beats: base.beats, unit: base.unit, pinned: true }]);
 }
 
 /** Make the beat nearest `t` the first beat of a bar. */

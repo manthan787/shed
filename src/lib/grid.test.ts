@@ -177,6 +177,17 @@ describe("startBarAt", () => {
   });
   it("leaves the grid alone before it or where a segment starts", () => {
     expect(startBarAt(g, 0.5)).toBe(g);
-    expect(startBarAt(g, 1.01)).toBe(g);
+    expect(startBarAt(g, 1.01)[0]).toMatchObject({ start: 1, pinned: true });
+  });
+  it("keeps that bar's start when the tempo is tapped", () => {
+    const a = startBarAt(g, 4.2);
+    // Taps a little off the bar start, at 100 BPM.
+    const r = retime(a, 4.35, 0.6, 60);
+    expect(r[1].start).toBe(4.2);
+    expect(r[1].bpm).toBe(100);
+    // The first tap a little before the bar still retimes that bar.
+    const e = retime(a, 4.1, 0.6, 60);
+    expect(e[1]).toMatchObject({ start: 4.2, bpm: 100 });
+    expect(e[0].bpm).toBe(120);
   });
 });
