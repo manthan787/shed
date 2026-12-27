@@ -66,6 +66,7 @@ import {
   GRID_DIVISIONS,
   type Grid,
   type GridDivision,
+  nearestBeat,
 } from "./lib/grid";
 import { Shortcuts } from "./components/Shortcuts";
 
@@ -1692,7 +1693,9 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
   /** A blank sheet: an empty take over the cycle, or four bars from the bar at the playhead. */
   const newSheet = () => {
     if (!track || grid.length === 0) return;
-    let region = loop;
+    // Bar 1 starts on the beat nearest the cycle's start, so a cycle dragged slightly off the beat doesn't add a bar.
+    const onBeat = (t: number) => nearestBeat(grid, t, duration)?.time ?? t;
+    let region = loop && { start: onBeat(loop.start), end: Math.max(onBeat(loop.end), onBeat(loop.start) + 0.5) };
     if (!region) {
       const beats = beatsBetween(grid, Math.max(0, position - 8), Math.min(duration, position + 40), duration);
       const downbeats = beats.filter((b) => b.beat === 1);
@@ -1708,6 +1711,20 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
     setSettings((st) => ({ ...st, sheetOpen: true }));
     setSheetEditing(true);
   };
+
+  /** Slide a take along the track: its notes and its bars move together. */
+  const moveTake = (id: string, delta: number) =>
+    setTakes((ts) =>
+      ts.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              notes: t.notes.map((n) => ({ ...n, start: n.start + delta, end: n.end + delta })),
+              ...(t.region && { region: { start: t.region.start + delta, end: t.region.end + delta } }),
+            }
+          : t,
+      ),
+    );
 
   /** Extra bars the sheet covers: a written take's region, or a lick's cycle while editing. */
   const sheetSpan =
@@ -1996,6 +2013,7 @@ export default function App({ initialPath, preview }: { initialPath?: string; pr
                 onEditSegment={editSegment}
                 onSegmentMove={(id, start) => setGrid((g) => updateSegment(g, id, { start }))}
                 onZoomTo={zoomToRegion}
+                onClipMove={moveTake}
                 clips={clips}
                 selectedClip={clip?.id ?? null}
                 clipActive={clipActive}

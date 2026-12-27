@@ -118,6 +118,8 @@ interface Props {
   onSegmentMove: (id: string, start: number) => void;
   /** Zoom the view to a region (double-clicking a MIDI clip). */
   onZoomTo: (r: Region) => void;
+  /** Slide a take along the track (its notes and bars) by `delta` seconds. */
+  onClipMove?: (id: string, delta: number) => void;
 }
 
 type Drag =
@@ -130,7 +132,8 @@ type Drag =
   | { kind: "markerEnd"; id: string }
   /** In the section strip, away from a boundary: a click selects, a drag draws a new section. */
   | { kind: "newSection"; anchor: number; x: number; moved: boolean; hit: string | null; shift: boolean }
-  | { kind: "segment"; id: string; offset: number; x: number; moved: boolean };
+  | { kind: "segment"; id: string; offset: number; x: number; moved: boolean }
+  | { kind: "clip"; id: string; grab: number; start: number; applied: number; x: number; moved: boolean };
 
 /** Ruler label with enough precision for the tick spacing. */
 function rulerLabel(t: number, step: number) {
@@ -922,7 +925,7 @@ export function Arrangement(props: Props) {
   const clipAt = (x: number): MidiClip | null => {
     const order = [...props.clips.filter((k) => k.id === props.selectedClip), ...[...props.clips].reverse().filter((k) => k.id !== props.selectedClip)];
     for (const k of order) {
-      if (k.notes.length === 0) continue;
+      if (k.notes.length === 0 && !k.region) continue;
       const r = clipSpan(k, position);
       const x0 = tToX(r.start);
       if (x >= x0 - 2 && x <= Math.max(tToX(r.end), x0 + 72) + 2) return k;
@@ -953,7 +956,11 @@ export function Arrangement(props: Props) {
       props.onMarkerSelect(null);
       props.onSelectSegment(null);
       props.onSelectClip(hitClip.id);
-      drag.current = null;
+      // Takes slide along the track; licks stay where they were saved.
+      drag.current =
+        hitClip.kind === "take" && props.onClipMove
+          ? { kind: "clip", id: hitClip.id, grab: xToT(x), start: clipSpan(hitClip, position).start, applied: 0, x, moved: false }
+          : null;
       return;
     }
     props.onSelectClip(null);
@@ -1009,7 +1016,7 @@ export function Arrangement(props: Props) {
       else if (y < TOP) {
         const part = loopPart(x);
         setCursor(part === "start" || part === "end" ? "ew-resize" : part === "body" ? "grab" : "text");
-      } else if (y >= midiTop() && clipAt(x)) setCursor("pointer");
+      } else if (y >= midiTop() && clipAt(x)) setCursor(clipAt(x)?.kind === "take" && props.onClipMove ? "grab" : "pointer");
       else setCursor("text");
       return;
     }
@@ -1070,6 +1077,15 @@ export function Arrangement(props: Props) {
       const lo = i > 0 ? grid[i - 1].start + 0.05 : -Infinity;
       const hi = (grid[i + 1]?.start ?? duration) - 0.05;
       props.onSegmentMove(cur.id, clamp(snap(t - cur.offset, free, cur.id), lo, hi));
+    } else if (cur.kind === "clip") {
+      if (!cur.moved && Math.abs(x - cur.x) <= DRAG_PX) return;
+      cur.moved = true;
+      setCursor("grabbing");
+      const delta = Math.max(-cur.start, snap(cur.start + t - cur.grab, free) - cur.start);
+      if (Math.abs(delta - cur.applied) > 1e-4) {
+        props.onClipMove?.(cur.id, delta - cur.applied);
+        cur.applied = delta;
+      }
     }
   };
 

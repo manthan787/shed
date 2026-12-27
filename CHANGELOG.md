@@ -7,6 +7,10 @@
 - Shed only asks for access to files it creates: it can't see anything else in your Drive
 - Turned on once the app ships with its Google sign-in client; until then the option stays hidden
 
+**Sheets on the track**
+- **New sheet** over a cycle that doesn't start exactly on a beat now starts on the nearest beat. Before, it started a bar early and your first notes landed before the cycle
+- Drag a take or sheet along the MIDI track to move it: its notes and bars move together, snapping to the beat (hold ⌥ to move freely)
+
 ## v0.6.6: Write on the lead sheet, a Licks page, and proper printing
 
 **What's new**
