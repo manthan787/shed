@@ -255,16 +255,27 @@ export function SheetView(p: Props) {
     setSel(null);
     setCursor(null);
   }, [p.clipId]);
+  /**
+   * The sheet has the keyboard: last clicked inside it (or editing just began). Elsewhere, or after Esc,
+   * keys go to the app and notes played on a MIDI keyboard only sound: nothing is written.
+   */
+  const pane = useRef<HTMLElement>(null);
+  const hasFocus = useRef(false);
+  /** Focus was dropped with Esc (not by clicking elsewhere): a second Esc finishes editing. */
+  const escaped = useRef(false);
+  const [focused, setFocusedState] = useState(false);
+  const setFocused = (on: boolean) => {
+    hasFocus.current = on;
+    escaped.current = false;
+    setFocusedState(on);
+  };
   useEffect(() => {
     if (!editing) setSel(null);
-    else hasFocus.current = true;
+    else setFocused(true);
   }, [editing]);
-  /** The sheet has the keyboard: last clicked inside it (or editing just began). Elsewhere, keys go to the app. */
-  const pane = useRef<HTMLElement>(null);
-  const hasFocus = useRef(true);
   useEffect(() => {
     const down = (e: PointerEvent) => {
-      hasFocus.current = !!pane.current?.contains(e.target as Node);
+      setFocused(!!pane.current?.contains(e.target as Node));
     };
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
@@ -462,7 +473,7 @@ export function SheetView(p: Props) {
   };
   useEffect(() => {
     if (!p.stepInput) return;
-    p.stepInput.current = editing ? stepIn : null;
+    p.stepInput.current = editing && focused ? stepIn : null;
   });
 
   // Bars: add one after the last, or drop an empty last one.
@@ -545,12 +556,20 @@ export function SheetView(p: Props) {
       const t = e.target as HTMLElement;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
       // Clicked away (a clip on the track, say): Delete and the rest are the app's.
-      if (!hasFocus.current) return;
       const k = e.key;
       const done = () => {
         e.preventDefault();
         e.stopPropagation();
       };
+      if (!hasFocus.current) {
+        // Esc again after stepping out with Esc: done editing.
+        if (k === "Escape" && escaped.current && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          escaped.current = false;
+          p.onEditing(false);
+          return done();
+        }
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "z") {
         // On a Mac the menu bar's Undo sends its own event; leave the real keypress to it.
         if (menuOwnsUndo(e)) return;
@@ -560,8 +579,11 @@ export function SheetView(p: Props) {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (k === "Escape") {
-        if (sel) setSel(null);
-        else p.onEditing(false);
+        // Step out of writing, still in edit mode: play freely (MIDI only sounds), keys go back to the app.
+        // Clicking the sheet picks up where you left off.
+        setSel(null);
+        setFocused(false);
+        escaped.current = true;
         return done();
       }
       if (/^[a-g]$/i.test(k)) {
@@ -646,6 +668,27 @@ export function SheetView(p: Props) {
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
+  // Not editing, but the sheet was the last thing clicked: ←→ move through the sheet, not the playhead.
+  // They start editing on the note at (or after) the playhead.
+  useEffect(() => {
+    if (editing || !p.editable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (e.metaKey || e.ctrlKey || e.altKey || !hasFocus.current) return;
+      const t = e.target as HTMLElement;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const notes = [...p.notes].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+      p.onEditing(true);
+      const at = notes.find((n) => n.end > p.position + 1e-3) ?? notes[notes.length - 1];
+      if (at) pick(at);
+      else setCursor(sheetStart());
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
   // Mark the selected note on the staff.
   useEffect(() => {
     const w = sel && !justWrote ? written[p.notes.indexOf(sel)] : undefined;
@@ -714,7 +757,7 @@ export function SheetView(p: Props) {
         : null;
 
   return (
-    <section ref={pane} className={`sheet-pane ${p.dock === "right" ? "dock-right" : ""} ${editing ? "with-tools" : ""}`} style={p.dock === "right" ? undefined : { height: p.height }} aria-label="Lead sheet">
+    <section ref={pane} className={`sheet-pane ${p.dock === "right" ? "dock-right" : ""} ${editing ? "with-tools" : ""} ${editing && !focused ? "unfocused" : ""}`} style={p.dock === "right" ? undefined : { height: p.height }} aria-label="Lead sheet">
       <div className="sheet-resize" onPointerDown={startResize} title="Drag to resize" />
       <header className="sheet-head">
         <button
@@ -733,7 +776,7 @@ export function SheetView(p: Props) {
           </button>
         )}
         {p.editable && !guessed && (
-          <button className={`sheet-edit ${editing ? "on" : ""}`} onClick={() => p.onEditing(!editing)} title={editing ? "Stop editing (Esc)" : "Change, add or delete notes right on the staff"}>
+          <button className={`sheet-edit ${editing ? "on" : ""}`} onClick={() => p.onEditing(!editing)} title={editing ? "Stop editing (Esc twice)" : "Change, add or delete notes right on the staff"}>
             {editing ? (
               "Done"
             ) : (
@@ -935,9 +978,15 @@ export function SheetView(p: Props) {
               − Bar
             </button>
           </div>
-          <span className="insp-hint" title="Click a note to select it, or a beat to put the caret there · Double-click the staff to write a note (⇧-click adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · T triplet · 0 rest · ⌫ delete · ⌘Z undo · Esc done">
-            Click to place the caret, double-click to write, or play MIDI / type A–G. ←→ move, ↑↓ pitch, 3–7 length, T triplet, 0 rest.
-          </span>
+          {focused ? (
+            <span className="insp-hint" title="Click a note to select it, or a beat to put the caret there · Double-click the staff to write a note (⇧-click adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · T triplet · 0 rest · ⌫ delete · ⌘Z undo · Esc to play freely, Esc again to finish">
+              Click to place the caret, double-click to write, or play MIDI / type A–G. ←→ move, ↑↓ pitch, 3–7 length, T triplet, 0 rest. Esc to try notes without writing.
+            </span>
+          ) : (
+            <button className="sheet-resume" onClick={() => setFocused(true)} title="Notes you play only sound until you click the sheet. Esc again to finish editing.">
+              <span className="dot" aria-hidden /> Playing freely: notes aren’t written. <strong>Click the sheet to keep writing</strong>
+            </button>
+          )}
         </div>
       )}
       <div

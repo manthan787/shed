@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Lead sheet: try notes without writing them**
+- While editing, **Esc** steps out of writing but keeps the sheet in edit mode: play your MIDI keyboard (or musical typing) to work out a line and nothing gets written. The caret dims and a notice says so; click the sheet (or the notice) to carry on writing from the same spot. **Esc** again finishes editing
+- ←→ on the lead sheet move through its notes, not the playhead: once you've clicked the sheet, the arrows start editing on the note at the playhead. Click the track to give the arrows back to the playhead
+
 **Google Drive sync, built in**
 - **Connect Google Drive…** on the home screen: sign in once in your browser and Shed keeps your songs and licks in a **Shed** folder in your Drive, in step on every computer, without the Drive app. It syncs when Shed starts, a few seconds after you change something, when you come back to the window, and every few minutes. If a file changed on two computers, the newer change wins; deleting on one deletes on the others (Drive keeps it in its bin for 30 days)
 - Shed only asks for access to files it creates: it can't see anything else in your Drive

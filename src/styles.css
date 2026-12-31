@@ -3340,3 +3340,49 @@ button.link.danger:hover {
   margin: 12px -20px 0;
   padding: 12px 20px 0;
 }
+
+/* Editing, but stepped out with Esc: notes played only sound. The caret dims until the sheet is clicked. */
+.sheet-pane.unfocused .sheet-cursor {
+  background: var(--text-dim);
+  box-shadow: none;
+  opacity: 0.6;
+}
+.sheet-pane.unfocused .sheet-cursor::before {
+  border-top-color: var(--text-dim);
+}
+.sheet-pane.unfocused .sheet-cursor::after {
+  border-bottom-color: var(--text-dim);
+}
+.sheet-pane.unfocused .sheet-restsel {
+  opacity: 0.4;
+}
+.sheet-resume {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 181, 71, 0.45);
+  border-radius: 999px;
+  background: rgba(255, 181, 71, 0.1);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.sheet-resume:hover {
+  background: rgba(255, 181, 71, 0.18);
+}
+.sheet-resume strong {
+  font-weight: 600;
+  color: #ffb547;
+}
+.sheet-resume .dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffb547;
+}
