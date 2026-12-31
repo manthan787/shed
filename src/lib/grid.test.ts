@@ -110,14 +110,21 @@ describe("anchorGrid", () => {
   // 120 BPM 4/4 from 1 s: beats every 0.5 s, bars every 2 s.
   const g: Grid = [seg(1, 120)];
 
-  it("starts bar 1 exactly at the cycle's start, keeping the tempo", () => {
-    // 4.2 s is off the song's beat (beats at 4.0, 4.5): bar 1 starts there anyway.
+  it("starts bar 1 on the song's beat nearest the cycle's start, keeping the tempo", () => {
+    // 4.2 s is off the song's beat (beats at 4.0, 4.5): the take was played on the song's beat, so bar 1 is at 4.0.
     const a = anchorGrid(g, 4.2, 4.25, 60);
     expect(a).toHaveLength(1);
-    expect(a[0].start).toBeCloseTo(4.2);
+    expect(a[0].start).toBeCloseTo(4);
     expect(a[0].bpm).toBe(120);
+    expect(positionAt(a, 4, 60)).toMatchObject({ bar: 1, beat: 1 });
+    expect(positionAt(a, 4.5, 60)).toMatchObject({ bar: 1, beat: 2 });
+  });
+
+  it("starts exactly at a bar pinned in the tempo map at the cycle's start (a new sheet)", () => {
+    const pinned = startBarAt(g, 4.2);
+    const a = anchorGrid(pinned, 4.2, 4.2, 60);
+    expect(a[0].start).toBeCloseTo(4.2);
     expect(positionAt(a, 4.2, 60)).toMatchObject({ bar: 1, beat: 1 });
-    expect(positionAt(a, 4.7, 60)).toMatchObject({ bar: 1, beat: 2 });
   });
 
   it("puts whole bars in front for notes before the cycle", () => {

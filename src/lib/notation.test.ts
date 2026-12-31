@@ -1,3 +1,4 @@
+import { anchorGrid } from "./grid";
 import { describe, expect, it } from "vitest";
 import { beamsOf, buildScore, buildSheet, measureSwing, spell, splitHands, toMusicXml, vexKey, type NoteValue } from "./notation";
 import type { Grid } from "./grid";
@@ -232,4 +233,17 @@ describe("beams in MusicXML", () => {
     expect(xml).toContain('<beam number="1">begin</beam>');
     expect(xml).toContain('<beam number="1">end</beam>');
   });
+});
+
+describe("takes over a cycle set by ear", () => {
+  // Straight eighths played on the record's beat (120 BPM); the cycle starts 0.17 s after a beat.
+  const g = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+  const notes = Array.from({ length: 16 }, (_, i) => ({ start: 8 + i * 0.25, end: 8 + i * 0.25 + 0.22, pitch: 60 + (i % 5), velocity: 90 }));
+  for (const feel of ["straight8", "swing8"] as const) {
+    it(`stay eighths, not triplets (${feel})`, () => {
+      const s = buildScore(notes, anchorGrid(g, 8.17, 8, 60), 60, feel, "single", "auto");
+      const values = s.staves[0].sheet.measures.flatMap((m) => m.values).filter((v) => v.pitches);
+      expect(values.some((v) => v.triplet)).toBe(false);
+    });
+  }
 });

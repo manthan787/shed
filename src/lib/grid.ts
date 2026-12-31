@@ -305,20 +305,27 @@ export function guessGrid(notes: { start: number }[]): Grid {
 }
 
 /**
- * The grid re-barred for writing out a passage: bar 1 starts exactly at
- * `anchor` (a cycle's start), keeping the song's tempo. A soloist's phrase
- * rarely starts on the song's bar line, and a cycle set by ear rarely sits on
- * the song's beat, so the cycle's start is taken as the downbeat and the bar
- * lines are redrawn from there. Notes before the anchor get whole bars in
- * front of it. Unchanged when `anchor` is outside the grid.
+ * The grid re-barred for writing out a passage: bar 1 starts on the beat
+ * nearest `anchor` (a cycle's start), keeping the song's tempo and beat. The
+ * song's own bar lines can fall anywhere relative to a lick (an intro, a
+ * pickup bar), so the lick's first beat would read as beat 3. Notes before
+ * the anchor get whole bars in front of it. Unchanged when `anchor` is
+ * outside the grid.
+ *
+ * The beat stays the song's: a take is played in time with the record, and a
+ * cycle set by ear rarely sits exactly on its beat. Starting bar 1 at the raw
+ * cycle start would shift every beat by that error and turn straight eighths
+ * into triplets. A sheet started from a cycle gets a bar in the tempo map at
+ * the cycle's start (`startBarAt`), so its nearest beat is the cycle's start.
  */
-export function anchorGrid(g: Grid, anchor: number, firstNote: number, _duration: number): Grid {
-  const i = segmentIndexAt(g, anchor);
-  if (i < 0) return g;
+export function anchorGrid(g: Grid, anchor: number, firstNote: number, duration: number): Grid {
+  const b = nearestBeat(g, anchor, duration);
+  if (!b) return g;
+  const i = segmentIndexAt(g, b.time);
   const s = g[i];
   const bar = period(s) * s.beats;
-  const back = firstNote < anchor - EPS ? Math.ceil((anchor - firstNote) / bar - EPS) : 0;
-  return [{ ...s, id: `${s.id}-anchor`, start: anchor - back * bar }, ...g.slice(i + 1)];
+  const back = firstNote < b.time - EPS ? Math.ceil((b.time - firstNote) / bar - EPS) : 0;
+  return [{ ...s, id: `${s.id}-anchor`, start: b.time - back * bar }, ...g.slice(i + 1)];
 }
 
 /** How finely to divide the beat grid on the track, like a DAW's grid setting. */
