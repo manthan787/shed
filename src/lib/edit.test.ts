@@ -123,36 +123,40 @@ describe("writing 16ths in swing", () => {
 });
 
 describe("ties", () => {
-  // From 0 at 120 BPM: a beat is 0.5 s.
+  // From 0 at 120 BPM: a beat is 0.5 s; 16ths every 0.125 s.
   const q = (pitch: number, start: number, end: number) => ({ pitch, start, end, velocity: 90 });
-  it("joins the next note of the same pitch", () => {
-    const notes = [q(63, 0, 0.48), q(63, 0.5, 0.6), q(61, 0.625, 0.74)];
-    const r = tieNote(notes, notes[0], 0.5, 0.625);
-    expect(r.notes).toHaveLength(2);
-    expect(r.note).toMatchObject({ pitch: 63, start: 0, end: 0.6 });
-    expect(r.joined).toBe(notes[1]);
+  const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+  const read = (notes: TimedNote[]) =>
+    buildScore(notes, g, 60, "swing8", "single", "auto").staves[0].sheet.measures[0].values.filter((v) => v.pitches).map((v) => `${v.pitches![0]}:${v.duration}${v.tieNext ? "~" : ""}`);
+  // A quarter on beat 1, four 16ths on beat 2.
+  const line = (first16: number) => [q(70, 0, 0.48), q(first16, 0.5, 0.615), q(73, 0.625, 0.74), q(71, 0.75, 0.865), q(67, 0.875, 0.99)];
+
+  it("joins the next note when it's the same pitch", () => {
+    const notes = line(70);
+    const r = tieNote(notes, notes[0], 0.5, 1); // palette: a quarter
+    expect(r.notes).toHaveLength(4);
+    expect(r.note).toMatchObject({ pitch: 70, start: 0 });
+    expect(r.end).toBeCloseTo(0.625);
+    expect(read(r.notes)).toEqual(["70:q~", "70:16", "73:16", "71:16", "67:16"]);
   });
-  it("holds on through the palette's length when the next note is another pitch", () => {
-    const notes = [q(63, 0, 0.48), q(61, 0.5, 0.6), q(60, 0.625, 0.74)];
-    const r = tieNote(notes, notes[0], 0.5, 0.625);
-    // The Db it now covers goes; the C after it stays.
-    expect(r.notes.map((n) => n.pitch)).toEqual([63, 60]);
-    expect(r.note.end).toBeGreaterThan(0.6);
-    expect(r.note.end).toBeLessThan(0.625);
-    expect(r.joined).toBeNull();
+  it("turns a next note of another pitch into the tied continuation, leaving the rest alone", () => {
+    // B♭ quarter, then B♮ 16th: the palette is a quarter (from picking it), yet only the first 16th is taken.
+    const notes = line(71);
+    const r = tieNote(notes, notes[0], 0.5, 1);
+    expect(read(r.notes)).toEqual(["70:q~", "70:16", "73:16", "71:16", "67:16"]);
+    expect(r.end).toBeCloseTo(0.625);
   });
-  it("ties a whole chord, each pitch to its own next note", () => {
+  it("over a rest holds for the palette's length, stopping at the next note", () => {
+    const notes = [q(70, 0, 0.48), q(65, 0.75, 0.98)];
+    expect(tieNote(notes, notes[0], 0.5, 1).end).toBeCloseTo(0.75);
+    expect(tieNote(notes, notes[0], 0.5, 0.625).end).toBeCloseTo(0.625);
+    expect(tieNote(notes, notes[0], 0.5, 1).notes).toHaveLength(2);
+  });
+  it("ties a whole chord", () => {
     const notes = [q(60, 0, 0.48), q(64, 0, 0.48), q(60, 0.5, 0.98), q(64, 0.5, 0.98)];
     const r = tieNote(notes, notes[1], 0.5, 1);
     expect(r.notes).toHaveLength(2);
     expect(r.notes.every((n) => n.end === 0.98)).toBe(true);
-  });
-  it("reads as a quarter tied to a 16th on the sheet", () => {
-    const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
-    const notes = [q(63, 0, 0.48), q(63, 0.5, 0.615), q(61, 0.625, 0.74), q(60, 0.75, 0.865), q(58, 0.875, 0.99)];
-    const r = tieNote(notes, notes[0], 0.5, 0.625);
-    const vals = buildScore(r.notes, g, 60, "swing8", "single", "auto").staves[0].sheet.measures[0].values.filter((v) => v.pitches);
-    expect(vals.slice(0, 5).map((v) => `${v.pitches![0]}:${v.duration}${v.tieNext ? "~" : ""}`)).toEqual(["63:q~", "63:16", "61:16", "60:16", "58:16"]);
   });
 });
 

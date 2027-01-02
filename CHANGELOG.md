@@ -7,6 +7,9 @@
 - Shed only asks for access to files it creates: it can't see anything else in your Drive
 - Turned on once the app ships with its Google sign-in client; until then the option stays hidden
 
+**Lead sheet**
+- **Tie (+)** only ever takes the next note: tying a quarter into a 16th of another pitch makes that 16th the tied continuation (same pitch as the quarter) and leaves the notes after it alone. Before, it held the note for the palette's length, so tying a picked quarter could swallow a whole beat of 16ths
+
 ## v0.6.9: 16ths, ties and beams
 
 **Lead sheet: 16ths, ties and beams**

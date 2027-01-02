@@ -85,29 +85,38 @@ export function writeNote(notes: TimedNote[], start: number, end: number, pitch:
 }
 
 /**
- * Tie `n` (and the rest of its chord) on to what follows: a tie is one longer
- * note, which the sheet splits and ties at beats and bar lines. A note of the
- * same pitch starting at `from` (where `n`'s value ends) is joined on;
- * otherwise `n` is held through `from..to` (the palette's length), replacing
- * what starts there. Returns the longer note that was `n`, and the note
- * joined on (to find where the caret goes), if any.
+ * Tie `n` (and the rest of its chord) into the next value: a tie is one
+ * longer note, which the sheet splits and ties at beats and bar lines.
+ * Only the next value is touched:
+ * - a note of the same pitch starting at `from` (where `n`'s value ends) is joined on;
+ * - a note of another pitch there becomes the tied continuation (a tie joins one pitch), for its length;
+ * - a rest or empty beat: `n` holds for the palette's length (to `to`), stopping at the next note.
+ * Returns the longer note that was `n`, and where its value now ends (for the caret).
  */
-export function tieNote(notes: TimedNote[], n: TimedNote, from: number, to: number): { notes: TimedNote[]; note: TimedNote; joined: TimedNote | null } {
+export function tieNote(notes: TimedNote[], n: TimedNote, from: number, to: number): { notes: TimedNote[]; note: TimedNote; end: number } {
   const chord = notes.filter((x) => Math.abs(x.start - n.start) < EPS);
-  const joins = chord.map((c) => notes.find((x) => x !== c && x.pitch === c.pitch && Math.abs(x.start - from) < 0.02));
-  const joining = joins.some(Boolean);
-  // Joining: hold through the next note of the same pitch (its chord mates end where it did). Else the palette's length.
-  const end = shorten(from, to);
-  const kept = joining ? notes.filter((x) => !joins.includes(x)) : clear(notes, from, to);
+  const rest = notes.filter((x) => !chord.includes(x));
+  const atFrom = rest.filter((x) => Math.abs(x.start - from) < 0.02);
+  const nextOnset = Math.min(...rest.filter((x) => x.start > from + 0.02).map((x) => x.start));
+  let holdTo: number;
+  let end: number;
+  if (atFrom.length) {
+    // The next value, up to the note after it (or its own end if it's the last).
+    const own = Math.max(...atFrom.map((x) => x.end));
+    holdTo = Number.isFinite(nextOnset) ? Math.min(nextOnset, own + 0.031) : own;
+    end = Number.isFinite(nextOnset) && holdTo === nextOnset ? shorten(from, nextOnset) : own;
+  } else {
+    holdTo = Math.min(to, nextOnset);
+    end = shorten(from, holdTo);
+  }
   let note = n;
-  const out = kept.map((x) => {
+  const out = clear(notes, from, holdTo).map((x) => {
     if (!chord.includes(x)) return x;
-    const j = joins[chord.indexOf(x)];
-    const longer = { ...x, end: j ? j.end : joining ? x.end : end };
+    const longer = { ...x, end };
     if (x === n) note = longer;
     return longer;
   });
-  return { notes: sortNotes(out), note, joined: joins[chord.indexOf(n)] ?? joins.find(Boolean) ?? null };
+  return { notes: sortNotes(out), note, end: holdTo };
 }
 
 /** Silence over `start..end` (a rest): notes starting inside go, one sounding into it is cut short. */

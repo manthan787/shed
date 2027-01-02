@@ -346,8 +346,7 @@ export function SheetView(p: Props) {
     const from = quarters < 0.5 - 1e-6 ? straighten(grid, at, tSwing) : at;
     const to = advance(grid, from, quarters, tSwing);
     const r = tieNote(latest.current, target, from, to);
-    const next = r.joined ? advance(grid, from, noteQuarters(r.joined), swingRatio) : to;
-    commit(r.notes, r.note, next);
+    commit(r.notes, r.note, r.end);
     setJustWrote(true);
     p.onPreview(r.note.pitch);
   };
@@ -971,7 +970,7 @@ export function SheetView(p: Props) {
             <button className="rest" onClick={writeRest} title="Rest (0): at the caret, or in place of the selected note">
               <span className="glyph">{REST_GLYPHS[len]}</span>
             </button>
-            <button className="tie" onClick={tie} title="Tie (+): hold the selected note into the next one of the same pitch, or for the chosen length">
+            <button className="tie" onClick={tie} title="Tie (+): hold the selected note on into the next note (which takes its pitch), or over a rest for the chosen length">
               <svg viewBox="0 0 24 12" width="22" height="11" aria-hidden>
                 <path d="M2 3 Q12 12 22 3 Q12 9 2 3 Z" fill="currentColor" />
               </svg>
