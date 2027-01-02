@@ -176,6 +176,13 @@ describe("beam groups", () => {
   it("eight eighths make two groups of four", () => {
     expect(groups(eighths([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]))).toEqual([0, 0, 0, 0, 2, 2, 2, 2]);
   });
+  it("a tied note's 16th beams with the 16ths of its beat", () => {
+    // A quarter tied to a 16th (one note over 1¼ beats), then three 16ths on beat 2.
+    const notes = [{ pitch: 70, start: 0, end: 0.615, velocity: 90 }, ...[0.625, 0.75, 0.875].map((s, i) => ({ pitch: 68 - i, start: s, end: s + 0.11, velocity: 90 }))];
+    const vals = buildScore(notes, g, 60, "swing8", "single", "auto").staves[0].sheet.measures[0].values.filter((v) => v.pitches);
+    expect(vals.map((v) => `${v.duration}@${v.beat}`)).toEqual(["q@0", "16@1", "16@1", "16@1", "16@1"]);
+    expect(groups(notes)).toEqual([0, 1, 1, 1, 1]);
+  });
   it("16ths keep to their beat", () => {
     const notes = [...eighths([0, 0.5]), ...[1, 1.25, 1.5, 1.75].map((s, i) => ({ pitch: 70 + i, start: s * 0.5, end: s * 0.5 + 0.1, velocity: 90 }))];
     expect(groups(notes)).toEqual([0, 0, 1, 1, 1, 1]);

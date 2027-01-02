@@ -9,6 +9,7 @@
 
 **Lead sheet**
 - **Tie (+)** only ever takes the next note: tying a quarter into a 16th of another pitch makes that 16th the tied continuation (same pitch as the quarter) and leaves the notes after it alone. Before, it held the note for the palette's length, so tying a picked quarter could swallow a whole beat of 16ths
+- A tied note's last piece is beamed with the notes of the beat it falls in: a quarter tied to a 16th joins the 16ths after it under one beam instead of standing alone with a flag
 
 ## v0.6.9: 16ths, ties and beams
 

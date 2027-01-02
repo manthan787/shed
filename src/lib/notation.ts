@@ -385,8 +385,9 @@ export function buildSheet(notes: TimedNote[], g: Grid, duration: number, feel: 
             dots,
             triplet,
             tieNext: tie,
+            // The beat this value starts in (a tied note's later pieces are in later beats).
             // A quarter triplet groups by its window's first beat.
-            beat: Math.floor((win ?? q0) / S),
+            beat: Math.floor((win ?? t0) / S),
             time: bar.start + t0 * stepSecs,
             end: bar.start + t1 * stepSecs,
             quarters,
