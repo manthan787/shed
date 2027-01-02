@@ -660,7 +660,7 @@ export function toMusicXml(
       const start = bar.values[0]?.time ?? 0;
       const end = bar.values[bar.values.length - 1]?.end ?? start;
       const inBar = k === 0 ? (opts.chords ?? []).filter((c) => c.time >= start - 1e-3 && c.time < end - 1e-3) : [];
-      const beams = beamsOf(bar.values, m.unit);
+      const beams = beamsOf(bar.values, m.unit, m.beats);
       for (const [vi, v] of bar.values.entries()) {
         // Chord symbols that start during this note go before it, offset into it.
         for (const c of inBar.filter((c) => c.time >= v.time - 1e-3 && c.time < v.end - 1e-3)) {
@@ -704,13 +704,33 @@ export function toMusicXml(
 const FLAGS: Record<string, number> = { "8": 1, "16": 2, "32": 3 };
 
 /**
- * MusicXML beams for a bar's values, one list (by beam level) per value:
- * eighths and shorter beam within a beat (three eighths in compound time),
- * rests break them, and a lone 16th next to an eighth gets a hook.
+ * Which beam group each of a bar's values belongs to. Eighths and shorter
+ * beam within a beat (three eighths in compound time). In 2/4 and 4/4 a half
+ * bar of four plain eighths is one group of four, the way charts write it,
+ * but never across the middle of the bar; 16ths, triplets and rests keep
+ * their beats apart.
  */
-export function beamsOf(values: NoteValue[], unit: number): string[][] {
+export function beamGroups(values: NoteValue[], beats: number, unit: number): number[] {
+  if (unit === 8) return values.map((v) => Math.floor(v.beat / 3));
+  const out = values.map((v) => v.beat);
+  if (unit !== 4 || (beats !== 2 && beats !== 4)) return out;
+  for (let half = 0; half < beats; half += 2) {
+    const inHalf = values.filter((v) => v.beat === half || v.beat === half + 1);
+    const fourEighths = inHalf.length === 4 && inHalf.every((v) => v.pitches && v.duration === "8" && !v.dots && !v.triplet);
+    if (fourEighths) values.forEach((v, k) => v.beat === half + 1 && (out[k] = half));
+  }
+  return out;
+}
+
+/**
+ * MusicXML beams for a bar's values, one list (by beam level) per value,
+ * in the groups of `beamGroups`: rests break them, and a lone 16th next to
+ * an eighth gets a hook.
+ */
+export function beamsOf(values: NoteValue[], unit: number, beats = 4): string[][] {
   const out: string[][] = values.map(() => []);
-  const group = (v: NoteValue) => (unit === 8 ? Math.floor(v.beat / 3) : v.beat);
+  const groups = beamGroups(values, beats, unit);
+  const group = (v: NoteValue) => groups[values.indexOf(v)];
   let i = 0;
   while (i < values.length) {
     const flags = (v: NoteValue) => (v.pitches ? (FLAGS[v.duration] ?? 0) : 0);

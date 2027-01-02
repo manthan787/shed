@@ -3386,3 +3386,7 @@ button.link.danger:hover {
   border-radius: 50%;
   background: #ffb547;
 }
+.note-lengths .tie svg {
+  display: block;
+  margin: auto;
+}

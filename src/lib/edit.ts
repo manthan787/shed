@@ -53,11 +53,22 @@ export function snapTime(g: Grid, t: number, quarters: number, swing: number | n
   return s.start + swungBeats(k, swing) * p;
 }
 
-/** The time `quarters` after `t` on the grid. */
+/**
+ * The time `quarters` after `t` on the grid. Swing moves only eighths and
+ * longer onto the late offbeat: 16ths stay even, so four of them land on
+ * 0, ¼, ½ and ¾ of the beat, not on a swung ⅔.
+ */
 export function advance(g: Grid, t: number, quarters: number, swing: number | null): number {
   const { s, p, perQuarter } = seg(g, t);
-  const k = straightBeats((t - s.start) / p, swing) + quarters * perQuarter;
-  return s.start + swungBeats(Math.round(k * 12) / 12, swing) * p;
+  const step = quarters * perQuarter;
+  const k = straightBeats((t - s.start) / p, swing) + step;
+  return s.start + swungBeats(Math.round(k * 12) / 12, step < 0.5 - EPS ? null : swing) * p;
+}
+
+/** A swung offbeat moved back to halfway through its beat (where a 16th starts); other times unchanged. */
+export function straighten(g: Grid, t: number, swing: number | null): number {
+  const { s, p } = seg(g, t);
+  return s.start + straightBeats((t - s.start) / p, swing) * p;
 }
 
 /**
@@ -71,6 +82,32 @@ export function writeNote(notes: TimedNote[], start: number, end: number, pitch:
     return { notes: sortNotes([...rest, note]), note };
   }
   return { notes: sortNotes([...clear(notes, start, end), note]), note };
+}
+
+/**
+ * Tie `n` (and the rest of its chord) on to what follows: a tie is one longer
+ * note, which the sheet splits and ties at beats and bar lines. A note of the
+ * same pitch starting at `from` (where `n`'s value ends) is joined on;
+ * otherwise `n` is held through `from..to` (the palette's length), replacing
+ * what starts there. Returns the longer note that was `n`, and the note
+ * joined on (to find where the caret goes), if any.
+ */
+export function tieNote(notes: TimedNote[], n: TimedNote, from: number, to: number): { notes: TimedNote[]; note: TimedNote; joined: TimedNote | null } {
+  const chord = notes.filter((x) => Math.abs(x.start - n.start) < EPS);
+  const joins = chord.map((c) => notes.find((x) => x !== c && x.pitch === c.pitch && Math.abs(x.start - from) < 0.02));
+  const joining = joins.some(Boolean);
+  // Joining: hold through the next note of the same pitch (its chord mates end where it did). Else the palette's length.
+  const end = shorten(from, to);
+  const kept = joining ? notes.filter((x) => !joins.includes(x)) : clear(notes, from, to);
+  let note = n;
+  const out = kept.map((x) => {
+    if (!chord.includes(x)) return x;
+    const j = joins[chord.indexOf(x)];
+    const longer = { ...x, end: j ? j.end : joining ? x.end : end };
+    if (x === n) note = longer;
+    return longer;
+  });
+  return { notes: sortNotes(out), note, joined: joins[chord.indexOf(n)] ?? joins.find(Boolean) ?? null };
 }
 
 /** Silence over `start..end` (a rest): notes starting inside go, one sounding into it is cut short. */

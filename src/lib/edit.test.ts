@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { advance, clear, keyAccidental, letterPitch, pitchAtStaff, setLength, snapTime, writeNote } from "./edit";
+import { advance, clear, keyAccidental, letterPitch, pitchAtStaff, setLength, snapTime, straighten, tieNote, writeNote } from "./edit";
+import { beamGroups, buildScore } from "./notation";
+import type { TimedNote } from "./engine";
 import type { Grid } from "./grid";
 
 // 4/4 at 120 BPM from 1 s: a beat (quarter) is 0.5 s.
@@ -81,5 +83,97 @@ describe("pitch from the staff", () => {
     expect(letterPitch("c", 62, 0)).toBe(60);
     expect(letterPitch("a", 62, 0)).toBe(57);
     expect(letterPitch("b", 67, -1)).toBe(70);
+  });
+});
+
+describe("writing 16ths in swing", () => {
+  // 120 BPM 4/4 from 0: a beat is 0.5 s. Swing 2:1.
+  const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+  const sw = 2 / 3;
+  /** Write a run of lengths (in quarters) from `t`, the way the sheet does: each note starts where the last ended. */
+  const run = (t: number, lengths: number[]) => {
+    let notes: TimedNote[] = [];
+    let pitch = 60;
+    for (const q of lengths) {
+      const start = q < 0.5 ? straighten(g, t, sw) : t;
+      const end = advance(g, start, q, sw);
+      notes = writeNote(notes, start, end, pitch++).notes;
+      t = end;
+    }
+    return notes;
+  };
+  const read = (notes: TimedNote[]) =>
+    buildScore(notes, g, 60, "swing8", "single", "auto")
+      .staves[0].sheet.measures[0].values.filter((v) => v.pitches)
+      .map((v) => `${v.duration}${v.dots ? "." : ""}${v.triplet ? "t" : ""}`);
+
+  it("four 16ths land evenly and read as four 16ths", () => {
+    const notes = run(0, [0.25, 0.25, 0.25, 0.25]);
+    expect(notes.map((n) => n.start / 0.5)).toEqual([0, 0.25, 0.5, 0.75].map((x) => expect.closeTo(x, 5)));
+    expect(read(notes)).toEqual(["16", "16", "16", "16"]);
+  });
+  it("an eighth then two 16ths reads that way", () => {
+    expect(read(run(0, [0.5, 0.25, 0.25]))).toEqual(["8", "16", "16"]);
+  });
+  it("swung eighths still swing", () => {
+    const notes = run(0, [0.5, 0.5, 0.5, 0.5]);
+    expect(notes[1].start / 0.5).toBeCloseTo(sw);
+    expect(read(notes)).toEqual(["8", "8", "8", "8"]);
+  });
+});
+
+describe("ties", () => {
+  // From 0 at 120 BPM: a beat is 0.5 s.
+  const q = (pitch: number, start: number, end: number) => ({ pitch, start, end, velocity: 90 });
+  it("joins the next note of the same pitch", () => {
+    const notes = [q(63, 0, 0.48), q(63, 0.5, 0.6), q(61, 0.625, 0.74)];
+    const r = tieNote(notes, notes[0], 0.5, 0.625);
+    expect(r.notes).toHaveLength(2);
+    expect(r.note).toMatchObject({ pitch: 63, start: 0, end: 0.6 });
+    expect(r.joined).toBe(notes[1]);
+  });
+  it("holds on through the palette's length when the next note is another pitch", () => {
+    const notes = [q(63, 0, 0.48), q(61, 0.5, 0.6), q(60, 0.625, 0.74)];
+    const r = tieNote(notes, notes[0], 0.5, 0.625);
+    // The Db it now covers goes; the C after it stays.
+    expect(r.notes.map((n) => n.pitch)).toEqual([63, 60]);
+    expect(r.note.end).toBeGreaterThan(0.6);
+    expect(r.note.end).toBeLessThan(0.625);
+    expect(r.joined).toBeNull();
+  });
+  it("ties a whole chord, each pitch to its own next note", () => {
+    const notes = [q(60, 0, 0.48), q(64, 0, 0.48), q(60, 0.5, 0.98), q(64, 0.5, 0.98)];
+    const r = tieNote(notes, notes[1], 0.5, 1);
+    expect(r.notes).toHaveLength(2);
+    expect(r.notes.every((n) => n.end === 0.98)).toBe(true);
+  });
+  it("reads as a quarter tied to a 16th on the sheet", () => {
+    const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+    const notes = [q(63, 0, 0.48), q(63, 0.5, 0.615), q(61, 0.625, 0.74), q(60, 0.75, 0.865), q(58, 0.875, 0.99)];
+    const r = tieNote(notes, notes[0], 0.5, 0.625);
+    const vals = buildScore(r.notes, g, 60, "swing8", "single", "auto").staves[0].sheet.measures[0].values.filter((v) => v.pitches);
+    expect(vals.slice(0, 5).map((v) => `${v.pitches![0]}:${v.duration}${v.tieNext ? "~" : ""}`)).toEqual(["63:q~", "63:16", "61:16", "60:16", "58:16"]);
+  });
+});
+
+describe("beam groups", () => {
+  const g: Grid = [{ id: "a", start: 0, bpm: 120, beats: 4, unit: 4 }];
+  const eighths = (starts: number[]) => starts.map((s, i) => ({ pitch: 60 + i, start: s * 0.5, end: s * 0.5 + 0.2, velocity: 90 }));
+  const groups = (notes: TimedNote[]) => {
+    const vals = buildScore(notes, g, 60, "straight8", "single", "auto").staves[0].sheet.measures[0].values;
+    return beamGroups(vals, 4, 4).filter((_, k) => vals[k].pitches);
+  };
+  it("four eighths in a half bar are one group", () => {
+    expect(groups(eighths([0, 0.5, 1, 1.5]))).toEqual([0, 0, 0, 0]);
+  });
+  it("never across the middle of the bar", () => {
+    expect(groups(eighths([1, 1.5, 2, 2.5]))).toEqual([1, 1, 2, 2]);
+  });
+  it("eight eighths make two groups of four", () => {
+    expect(groups(eighths([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]))).toEqual([0, 0, 0, 0, 2, 2, 2, 2]);
+  });
+  it("16ths keep to their beat", () => {
+    const notes = [...eighths([0, 0.5]), ...[1, 1.25, 1.5, 1.75].map((s, i) => ({ pitch: 70 + i, start: s * 0.5, end: s * 0.5 + 0.1, velocity: 90 }))];
+    expect(groups(notes)).toEqual([0, 0, 1, 1, 1, 1]);
   });
 });

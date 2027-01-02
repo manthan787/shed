@@ -4,7 +4,7 @@
  */
 
 import { Accidental, Beam, Dot, Formatter, Fraction, GhostNote, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, type StemmableNote } from "vexflow/bravura";
-import { vexKey, type NoteValue, type Score } from "./notation";
+import { beamGroups, vexKey, type NoteValue, type Score } from "./notation";
 import { vexKeySpec } from "./keys";
 
 /** Height of one line of music. */
@@ -168,11 +168,15 @@ export function engraveScore(host: HTMLDivElement, { score, width, fifths, minor
           }
         });
         flush();
-        const beamGroup = m.unit === 8 ? new Fraction(3, 8) : new Fraction(1, m.unit);
-        const real = notes.filter((n): n is StaveNote => n instanceof StaveNote);
-        const beams = Beam.generateBeams(real, {
-          groups: [beamGroup],
-          ...(multi ? { stemDirection: vi === 0 ? 1 : -1, maintainStemDirections: true } : {}),
+        // Beam each group on its own (a beat, or a half bar of four eighths): rests and longer notes still break them.
+        const groupOf = beamGroups(values, m.beats, m.unit);
+        const beams = [...new Set(groupOf)].flatMap((gid) => {
+          const chunk = notes.filter((n, k): n is StaveNote => groupOf[k] === gid && n instanceof StaveNote);
+          if (chunk.length < 2) return [];
+          return Beam.generateBeams(chunk, {
+            groups: [new Fraction(m.beats, m.unit)],
+            ...(multi ? { stemDirection: vi === 0 ? 1 : -1, maintainStemDirections: true } : {}),
+          });
         });
         // Gentle slopes: a wide leap shouldn't tilt the whole group.
         for (const b of beams) {

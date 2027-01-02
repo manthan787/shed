@@ -7,7 +7,7 @@ import { engravePages } from "../lib/pages";
 import type { Grid } from "../lib/grid";
 import { buildScore, FEELS, RESOLUTIONS, spell, toMusicXml, type Feel, type NoteValue, type Resolution } from "../lib/notation";
 import { anchorGrid, beatsBetween, guessGrid, segmentIndexAt } from "../lib/grid";
-import { advance, clear, LENGTHS, letterPitch, pitchAtStaff, setLength, snapTime, writeNote, type LengthId } from "../lib/edit";
+import { advance, clear, LENGTHS, letterPitch, pitchAtStaff, setLength, snapTime, straighten, tieNote, writeNote, type LengthId } from "../lib/edit";
 import { chordSpans } from "../lib/harmony";
 import { hasVoicings, tidyChord, transposeChord, type ChordSymbol } from "../lib/harmony";
 import { detectKey, instrument, INSTRUMENTS, keyName, transposeFifths } from "../lib/keys";
@@ -319,7 +319,9 @@ export function SheetView(p: Props) {
     setSel(null);
   };
   /** Write `pitch` (concert) at `start` with the palette's length; `spell` keeps a chosen sharp or flat. */
-  const place = (start: number, pitch: number, chord = false, spell?: 1 | -1) => {
+  const place = (start0: number, pitch: number, chord = false, spell?: 1 | -1) => {
+    // 16ths aren't swung: one starting on a swung offbeat (after an eighth) starts halfway through the beat.
+    const start = quarters < 0.5 - 1e-6 ? straighten(grid, start0, tSwing) : start0;
     const end = advance(grid, start, quarters, tSwing);
     const res = writeNote(latest.current, start, end, pitch, chord);
     const note: TimedNote = { ...res.note, ...(spell && { spell }), ...(inTriplet && { triplet: true as const }) };
@@ -332,6 +334,22 @@ export function SheetView(p: Props) {
     setNextAcc(null);
     p.onPreview(pitch);
     return { start, end };
+  };
+  /**
+   * Tie (+): the selected note (or the one just written, or the one before the caret) holds on into the
+   * next value: joined to a note of the same pitch there, or else held for the palette's length.
+   */
+  const tie = () => {
+    const at = insertAt();
+    const target = sel ?? [...latest.current].sort((a, b) => b.start - a.start || b.pitch - a.pitch).find((n) => n.start < at - 1e-3);
+    if (!target) return;
+    const from = quarters < 0.5 - 1e-6 ? straighten(grid, at, tSwing) : at;
+    const to = advance(grid, from, quarters, tSwing);
+    const r = tieNote(latest.current, target, from, to);
+    const next = r.joined ? advance(grid, from, noteQuarters(r.joined), swingRatio) : to;
+    commit(r.notes, r.note, next);
+    setJustWrote(true);
+    p.onPreview(r.note.pitch);
   };
   /** A written pitch with the pending accidental: from the natural note when one is chosen, else in the key. */
   const withNextAcc = (natural: number, inKey: number) => (nextAcc === null ? inKey : natural + nextAcc);
@@ -604,6 +622,10 @@ export function SheetView(p: Props) {
       }
       if (k === "0") {
         writeRest();
+        return done();
+      }
+      if (k === "+" || k === "=") {
+        tie();
         return done();
       }
       if (k === "t" || k === "T") {
@@ -949,6 +971,11 @@ export function SheetView(p: Props) {
             <button className="rest" onClick={writeRest} title="Rest (0): at the caret, or in place of the selected note">
               <span className="glyph">{REST_GLYPHS[len]}</span>
             </button>
+            <button className="tie" onClick={tie} title="Tie (+): hold the selected note into the next one of the same pitch, or for the chosen length">
+              <svg viewBox="0 0 24 12" width="22" height="11" aria-hidden>
+                <path d="M2 3 Q12 12 22 3 Q12 9 2 3 Z" fill="currentColor" />
+              </svg>
+            </button>
           </div>
           <div className="note-lengths" role="group" aria-label="Accidentals">
             {([1, -1, 0] as const).map((a) => (
@@ -979,8 +1006,8 @@ export function SheetView(p: Props) {
             </button>
           </div>
           {focused ? (
-            <span className="insp-hint" title="Click a note to select it, or a beat to put the caret there · Double-click the staff to write a note (⇧-click adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · T triplet · 0 rest · ⌫ delete · ⌘Z undo · Esc to play freely, Esc again to finish">
-              Click to place the caret, double-click to write, or play MIDI / type A–G. ←→ move, ↑↓ pitch, 3–7 length, T triplet, 0 rest. Esc to try notes without writing.
+            <span className="insp-hint" title="Click a note to select it, or a beat to put the caret there · Double-click the staff to write a note (⇧-click adds to a chord) · A–G next note · ↑↓ pitch (↑ sharp, ↓ flat, ⇧ octave) · ←→ move · 3–7 length · . dotted · T triplet · 0 rest · + tie · ⌫ delete · ⌘Z undo · Esc to play freely, Esc again to finish">
+              Click to place the caret, double-click to write, or play MIDI / type A–G. ←→ move, ↑↓ pitch, 3–7 length, T triplet, 0 rest, + tie. Esc to try notes without writing.
             </span>
           ) : (
             <button className="sheet-resume" onClick={() => setFocused(true)} title="Notes you play only sound until you click the sheet. Esc again to finish editing.">

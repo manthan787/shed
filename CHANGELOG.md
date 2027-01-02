@@ -7,6 +7,11 @@
 - Shed only asks for access to files it creates: it can't see anything else in your Drive
 - Turned on once the app ships with its Google sign-in client; until then the option stays hidden
 
+**Lead sheet: 16ths, ties and beams**
+- **16ths in swing** are written evenly: four 16ths land on the quarters of the beat and read as four 16ths under one beam. Before, the third one was swung late and the beat came out as a jumble of 16ths and eighths. A 16th written right after an eighth starts halfway through the beat
+- **Ties**: press **+** (or the tie button) to hold the selected note, or the one you just wrote, into the next note of the same pitch, or for the chosen length if the next note is a different one. A chord ties each of its notes. The sheet draws the tie across beats and bar lines
+- **Four eighths in half a bar** (beats 1–2 or 3–4 in 4/4) are beamed as one group of four, as on a chart, never across the middle of the bar. Printing and MusicXML follow
+
 ## v0.6.8: Try notes without writing them
 
 **Lead sheet: try notes without writing them**
